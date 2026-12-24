@@ -72,6 +72,18 @@ import {
   TRINCAS_DESTRUICAO,
 } from './vibranium.js';
 import { golpesDisponiveis } from '../services/skillValidation.js';
+import {
+  VIVIANITA_CONFIG,
+  estadoVivianitaDe,
+  diaAtualDe,
+  podeUsarRetorno,
+  aplicarRetornoDosMortos,
+  acumularManaNaVivianita,
+  multiplicadorAtaquePorVivianita,
+  multiplicadorDanoRecebidoPorVivianita,
+  bloqueiaCuraPorVivianita,
+  bloqueiaVenenoPorVivianita,
+} from './vivianita.js';
 
 let logCounter = 0;
 
@@ -276,6 +288,8 @@ export class BattleManager {
       turnOrder: [],
       currentTurnIndex: 0,
       turno: 0,
+      // Dia do calendário do RPG no início da batalha (durações da Vivianita).
+      diaMundo: Number(calendario?.dia) || 1,
       log: [],
       winner: null,
       createdAt: Date.now(),
@@ -374,6 +388,9 @@ export class BattleManager {
       // Corrupção persistida no personagem (0–100); penalidades por estágio
       // são aplicadas em `_finalAttrs`.
       corrupcao: Number(character.corrupcao) || 0,
+      // Vivianita: estado persistido (mana armazenada/retorno/recarga) + dia atual.
+      vivianita: estadoVivianitaDe(character),
+      diaMundo: diaAtualDe(battle),
       mp: stats.mpMax,
       mpMax: stats.mpMax,
       defesa: stats.defesa,
@@ -957,7 +974,7 @@ export class BattleManager {
   // Atributos efetivos considerando o status "Bêbado":
   // +1 em Força, -1 em Destreza e -1 em Reflexo nas rolagens.
   _rollAttrs(p, battle = null) {
-    const attrs = p.drunk
+    let attrs = p.drunk
       ? {
           ...p.attributes,
           forca: (p.attributes?.forca || 0) + 1,
@@ -966,10 +983,21 @@ export class BattleManager {
         }
       : p.attributes;
     if (!p?.isMonster && this._arenaAquaticaAtiva(battle) && !temRespiracaoAquatica(p)) {
-      return {
+      attrs = {
         ...attrs,
         destreza: (attrs?.destreza || 0) - 2,
         reflexos: (attrs?.reflexos || 0) - 2,
+      };
+    }
+    // Vivianita: Retorno dos Mortos concede 30% menos Destreza e Reflexo.
+    const dia = diaAtualDe(battle, p?.diaMundo);
+    const viv = estadoVivianitaDe(p);
+    if (viv.retornoAteDia !== null && dia <= viv.retornoAteDia) {
+      const f = VIVIANITA_CONFIG.retornoDosMortos.atributoMult;
+      attrs = {
+        ...attrs,
+        destreza: Math.max(1, Math.round((attrs?.destreza || 0) * f)),
+        reflexos: Math.max(1, Math.round((attrs?.reflexos || 0) * f)),
       };
     }
     return attrs;
@@ -1188,6 +1216,8 @@ export class BattleManager {
         }
       }
     }
+    // Vivianita: Retorno dos Mortos causa 40% menos dano.
+    mult *= multiplicadorAtaquePorVivianita(p, diaAtualDe(null, p?.diaMundo));
     return mult * statusEffects(p).danoMult;
   }
 
@@ -1206,6 +1236,7 @@ export class BattleManager {
         }
       }
     }
+    mult *= multiplicadorAtaquePorVivianita(p, diaAtualDe(null, p?.diaMundo));
     return mult * statusEffects(p).danoMult;
   }
 
@@ -1228,13 +1259,16 @@ export class BattleManager {
   }
 
   // Multiplicador elemental: monstros podem declarar fraquezas/resistencias.
-  _elemMult(atkElemento, target) {
-    if (!atkElemento || atkElemento === 'fisico') return 1;
+  _elemMult(atkElemento, target, battle = null) {
+    // Vivianita: vulnerabilidades de reanimados e do Retorno dos Mortos.
+    const dia = diaAtualDe(battle, target?.diaMundo);
+    let mult = multiplicadorDanoRecebidoPorVivianita(target, atkElemento, dia);
+    if (!atkElemento || atkElemento === 'fisico') return mult;
     const fracos = target.fraquezas || [];
     const resis = target.resistencias || [];
-    if (fracos.includes(atkElemento)) return 1.5;
-    if (resis.includes(atkElemento)) return 0.5;
-    return 1;
+    if (fracos.includes(atkElemento)) return mult * 1.5;
+    if (resis.includes(atkElemento)) return mult * 0.5;
+    return mult;
   }
 
   // Cura efetiva recebida: Contaminação Pandemônica reduz a potência de cura
@@ -1242,6 +1276,8 @@ export class BattleManager {
   _curaRecebida(p, quantidade) {
     const bruto = Math.max(0, Number(quantidade) || 0);
     if (bruto <= 0 || !p) return 0;
+    // Vivianita: Retorno dos Mortos e reanimados não recuperam vida.
+    if (bloqueiaCuraPorVivianita(p, diaAtualDe(null, p?.diaMundo))) return 0;
     const reducao = reducaoDeCuraPct(p.statuses);
     return Math.max(0, Math.round(bruto * (1 - reducao / 100)));
   }
@@ -1422,6 +1458,15 @@ export class BattleManager {
 
   _killIfDead(battle, target) {
     if (target.hp > 0 || !target.alive) return;
+    const dia = diaAtualDe(battle, target?.diaMundo);
+    if (podeUsarRetorno(target, dia)) {
+      aplicarRetornoDosMortos(target, dia);
+      battle.log.push(makeLog(
+        `💚 ${target.charName} é reanimado pela Vivianita (Retorno dos Mortos) com 10% da vida!`,
+        'heal',
+      ));
+      return;
+    }
     target.alive = false;
     target.defense = false;
     target.dodge = false;
@@ -1435,6 +1480,11 @@ export class BattleManager {
     if (!target.alive || !status || !STATUS_DEFS[status.tipo]) return;
     if (status.somenteCritico === true && opcoes.crit !== true) return;
     const def = STATUS_DEFS[status.tipo];
+    // Vivianita: criaturas reanimadas são imunes a veneno.
+    if (status.tipo === 'veneno' && bloqueiaVenenoPorVivianita(target)) {
+      battle.log.push(makeLog(`☠️ ${target.charName} é imune a Veneno (reanimado pela Vivianita).`, 'info'));
+      return;
+    }
     // Imunidade oficial do Tenebrium: só a armadura craftada com o material
     // concede proteção contra Podridão; não vale para armas nem acessórios.
     if (status.tipo === 'podridao' && participanteConcedeImunidadePodridao(target)) {
@@ -1701,7 +1751,7 @@ export class BattleManager {
     const elem = elemento || 'fisico';
     const multBase = spec.danoMult || 1;
     for (const t of alvos) {
-      const total = Math.max(1, Math.round(danoBase * multBase * MULTI_FOGO_AMIGO_MULT * this._elemMult(elem, t) * this._danoHordaMult(p)));
+      const total = Math.max(1, Math.round(danoBase * multBase * MULTI_FOGO_AMIGO_MULT * this._elemMult(elem, t, battle) * this._danoHordaMult(p)));
       battle.log.push(makeLog(`💥 ${p.charName} atinge o aliado ${t.charName} por engano: ${total} de dano.`, 'damage'));
       this._applyDamage(t, total, battle, p, kind, elem);
     }
@@ -1792,7 +1842,7 @@ export class BattleManager {
         );
         return;
       }
-      const elemM = this._elemMult(atkElem, t);
+      const elemM = this._elemMult(atkElem, t, battle);
       const multSec = i > 0 ? spec.splash : spec.danoMult;
       const total = Math.round(danoBase * (res.crit ? 2 : 1) * multSec * elemM * this._danoHordaMult(p));
       const elemTag = elemM > 1 ? ` ⚡${atkElem} fragiliza!` : elemM < 1 ? ` 🛡${atkElem} resistido!` : '';
@@ -1891,7 +1941,7 @@ export class BattleManager {
         );
         return;
       }
-      const em = this._elemMult(elem, t);
+      const em = this._elemMult(elem, t, battle);
       const multSec = i > 0 ? spec.splash : spec.danoMult;
       const total = Math.round(danoBase * (res.crit ? 2 : 1) * multSec * em * this._danoHordaMult(p));
       const tag = em > 1 ? ` ⚡${elem} fragiliza!` : em < 1 ? ` 🛡${elem} resistido!` : '';
@@ -2066,6 +2116,8 @@ export class BattleManager {
     }
     p.mp -= cost;
     p.manaGastoTurno = (p.manaGastoTurno || 0) + cost;
+    // Vivianita: mana gasta é armazenada na própria pedra encaixada.
+    acumularManaNaVivianita(p, cost);
 
     // Habilidades próprias do Kraken usam testes de resistência e horda,
     // em vez da resolução genérica de golpes.

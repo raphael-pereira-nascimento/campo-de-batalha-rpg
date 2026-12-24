@@ -1,7 +1,7 @@
 import { BattleManager } from '../game/battleManager.js';
 import { MONSTERS } from '../game/monsters.js';
 import { pickMonsterAction } from './ai.js';
-import { addOfflineCoins } from './storage.js';
+import { addOfflineCoins, getOfflineCharacters, saveOfflineCharacter } from './storage.js';
 import { estadoMundo } from '../game/calendar.js';
 
 class OfflineBattle {
@@ -215,6 +215,15 @@ class OfflineBattle {
     if (!this.battleId) return;
     const state = this.manager.getBattle(this.battleId);
     addOfflineCoins(100 + (state.monstersKilled || 0) * 25);
+    // Vivianita: persiste o estado adquirido em batalha por personagem.
+    const chars = getOfflineCharacters();
+    for (const p of state.participants || []) {
+      if (p.isMonster || !p.characterId || !p.vivianita) continue;
+      const c = chars.find((ch) => ch.id === p.characterId);
+      if (!c) continue;
+      c.vivianita = { ...p.vivianita };
+      saveOfflineCharacter(c);
+    }
     this._emit('battleUpdate', { ...state });
   }
 

@@ -12,6 +12,7 @@ const Compendium = lazy(() => import('./pages/Compendium.jsx'));
 const Rules = lazy(() => import('./pages/Rules.jsx'));
 const TableBattle = lazy(() => import('./pages/TableBattle.jsx'));
 const GemForge = lazy(() => import('./pages/GemForge.jsx'));
+const Encantamentos = lazy(() => import('./pages/Encantamentos.jsx'));
 const Forge = lazy(() => import('./pages/Forge.jsx'));
 const Materiais = lazy(() => import('./pages/Materiais.jsx'));
 const Mineracao = lazy(() => import('./pages/Mineracao.jsx'));
@@ -241,6 +242,7 @@ export default function App({ initialView } = {}) {
         onOpenRules={() => setView('rules')}
         onOpenUpdates={() => setView('updates')}
         onOpenGemForge={abrirForja}
+        onOpenEncantamentos={() => setView('encantamentos')}
         onOpenMateriais={() => setView('materiais')}
         onOpenEquipamentos={() => setView('equipamentos')}
         onOpenForge={() => setView('forge')}
@@ -305,6 +307,12 @@ export default function App({ initialView } = {}) {
         onOpenMining={abrirMineracao}
         onEnterLobby={() => setView('lobby')}
       />
+    </Suspense>;
+  }
+
+  if (view === 'encantamentos') {
+    return <Suspense fallback={<div className="loading">Abrindo encantamentos...</div>}>
+      <Encantamentos onBack={() => setView('characters')} />
     </Suspense>;
   }
 

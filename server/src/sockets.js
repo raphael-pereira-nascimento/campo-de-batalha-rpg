@@ -5,7 +5,7 @@ import * as calendario from './game/calendar.js';
 import { getCharacter } from './services/characters.js';
 import { query } from './db/index.js';
 import { saveBattle, listFinishedBattles } from './services/battles.js';
-import { grantRewards } from './services/characters.js';
+import { grantRewards, sincronizarEstadoVivianita } from './services/characters.js';
 import { getCustomMonster } from './services/customContent.js';
 
 export function setupSockets(httpServer) {
@@ -28,6 +28,8 @@ export function setupSockets(httpServer) {
     },
     onBattleEnd: (battle) => {
       grantRewards(battle).catch((err) => console.error('[battle] falha ao dar XP:', err.message));
+      sincronizarEstadoVivianita(battle)
+        .catch((err) => console.error('[vivianita] falha ao salvar estado:', err.message));
     },
   });
 

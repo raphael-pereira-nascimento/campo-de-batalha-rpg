@@ -1123,6 +1123,105 @@ export const GEMS = {
       acessorio: { desc: 'Usuário sofre dor contínua após batalhas longas', bonus: {} },
     },
   },
+
+  vivianita: {
+    id: 'vivianita',
+    nome: 'Vivianita',
+    descricao: 'Pedra preciosa de afinidade necromântica. Cristais verdes, azulados e azul-escuros, com tonalidades profundas conforme a iluminação. Especialidade: reanimação, manipulação de cadáveres e energia dos mortos.',
+    tipo: 'necromantica',
+    raridade: null,
+    preco: null,
+    bioma: null,
+    origem: null,
+    drops: [],
+    fusao: [],
+    estado: 'bruta',
+    afinidade: 'Necromancia',
+    lapidacao: 'Segue o sistema de lapidação já existente no site.',
+    encaixes: 'Segue as regras existentes para cada categoria de equipamento.',
+    permanencia: 'Os efeitos permanecem enquanto a pedra estiver encaixada.',
+    remocao: 'Somente por magia específica, conforme as regras gerais das pedras preciosas.',
+    efeitos: {
+      armadura: {
+        desc: '+30% resistência contra magias necromânticas; +25% resistência contra ataques de mortos-vivos; 20% de chance de reduzir em 50% um efeito negativo causado por necromancia. Habilidade especial — Retorno dos Mortos: ao ser derrotado em batalha, pode reviver automaticamente com 10% da vida máxima, permanece na batalha, causa 40% menos dano, recebe 30% menos resistência física e mágica, recebe 30% menos Destreza e Reflexo, não pode recuperar vida por meios convencionais e recebe 65% mais dano de fogo, magias de luz e antimagia (penalidades/vulnerabilidades duram 1 dia completo dentro do RPG, a partir da ressurreição; não desaparecem ao fim da batalha). Recarga: após armazenar mana equivalente a 5x a Mana Máxima do usuário na própria Vivianita OU aguardar 5 dias completos dentro do RPG. Não funciona se o corpo for completamente destruído ou deixar de existir.',
+        bonus: {},
+      },
+      lamina: {
+        desc: '+30% de dano contra mortos-vivos; +20% de dano contra criaturas afetadas por necromancia; +15% de dano contra criaturas ressuscitadas ou reanimadas; 25% de chance de aplicar deterioração (5% da vida máxima do alvo por turno durante 3 turnos).',
+        bonus: {},
+      },
+      arma_impacto: {
+        desc: '+25% de dano contra mortos-vivos; +30% de dano contra golens necromânticos e criaturas reanimadas; +20% de chance de interromper habilidades necromânticas; 25% de chance de reduzir em 30% a potência das habilidades necromânticas do alvo durante 2 turnos.',
+        bonus: {},
+      },
+      arma_fogo: {
+        desc: '+25% de dano contra mortos-vivos; +20% de dano contra criaturas reanimadas; +15% de precisão contra criaturas afetadas por necromancia; 20% de chance de aplicar deterioração (5% da vida máxima do alvo por turno durante 2 turnos).',
+        bonus: {},
+      },
+      arma: {
+        desc: 'Lâminas: +30% dano vs mortos-vivos, +20% vs afetados por necromancia, +15% vs ressuscitados/reanimados, 25% chance de deterioração (5% HP máx./turno por 3 turnos). Impacto: +25% dano vs mortos-vivos, +30% vs golens necromânticos/reanimados, +20% chance de interromper habilidades necromânticas, 25% chance de reduzir 30% da potência necromântica do alvo por 2 turnos. Armas de fogo: +25% dano vs mortos-vivos, +20% vs reanimados, +15% precisão vs afetados por necromancia, 20% chance de deterioração (5% HP máx./turno por 2 turnos).',
+        bonus: {},
+      },
+      acessorio: {
+        desc: '+25% de resistência contra necromancia; +20% de resistência contra efeitos de deterioração e decomposição; +15% de Inteligência; permite detectar cadáveres, mortos-vivos, criaturas reanimadas e fontes de energia necromântica em área próxima; +15% de eficiência em habilidades e magias necromânticas.',
+        bonus: { inteligencia: 0 },
+      },
+      equipamento_magico: {
+        desc: '+40% de potência em magias necromânticas; +25% de eficiência em invocações de mortos-vivos; +25% de eficiência na manipulação de cadáveres; -20% de custo de mana em magias necromânticas; +15% de precisão em testes de magia necromântica. Habilidades especiais: Reanimação Aprimorada (criaturas reanimadas recebem +25% de vida e +20% de dano); Manipulação Cadavérica (+30% de eficiência no controle/movimentação de cadáveres); Energia Sepulcral (20% de chance de recuperar 10% da mana gasta ao derrotar um morto-vivo ou criatura reanimada).',
+        bonus: {},
+      },
+      golem: {
+        desc: '+35% de resistência contra mortos-vivos e criaturas necromânticas; +30% de dano contra criaturas vivas; +25% de vida máxima; +20% de resistência contra efeitos de necromancia. Habilidades especiais: Núcleo Necrótico (permite usar energia necromântica para reanimar temporariamente um cadáver próximo como aliado); Comando dos Mortos (criaturas reanimadas pelo golem recebem +20% de dano e +20% de resistência enquanto estiverem sob seu controle).',
+        bonus: {},
+      },
+    },
+    habilidadesEspeciais: {
+      retornoDosMortos: {
+        nome: 'Retorno dos Mortos',
+        gatilho: 'Quando o usuário for derrotado em batalha, a Vivianita poderá revivê-lo automaticamente.',
+        efeitos: [
+          'Retorna com 10% da vida máxima.',
+          'Permanece na batalha.',
+          'Causa 40% menos dano.',
+          'Recebe 30% menos resistência física e mágica.',
+          'Recebe 30% menos Destreza e Reflexo.',
+          'Não pode recuperar vida por meios convencionais.',
+          'Recebe 65% mais dano de fogo, magias de luz e antimagia.',
+        ],
+        duracao: '1 dia completo dentro do RPG, a partir do momento da ressurreição (não desaparece ao término da batalha).',
+        recarga: [
+          'Armazenar na própria Vivianita uma quantidade de mana equivalente a cinco vezes a Mana Máxima do usuário; ou',
+          'Aguardar cinco dias completos dentro do RPG.',
+        ],
+        restricao: 'Não funciona se o corpo do usuário for completamente destruído ou deixar de existir.',
+      },
+    },
+    propriedadesCriaturasReanimadas: {
+      imunidade: ['Imunidade a efeitos de envenenamento.'],
+      vulnerabilidades: [
+        'Recebe o dobro de dano de fogo.',
+        'Recebe o dobro de dano de magias de fogo.',
+        'Recebe o dobro de dano de magias de luz.',
+        'Recebe o dobro de dano de antimagia.',
+      ],
+      restricao: 'Não pode receber cura, independentemente da fonte utilizada.',
+      permanencia: 'Permanecem enquanto a criatura estiver reanimada pela Vivianita.',
+    },
+    contrapartidas: [
+      'Os bônus principais da Vivianita são especializados em necromancia, mortos-vivos e criaturas reanimadas.',
+      'Habilidades especiais de reanimação e invocação consomem mana.',
+      'A reanimação não recupera criaturas cujas almas foram destruídas ou aprisionadas.',
+      'Magias de purificação e energia sagrada podem reduzir temporariamente a eficiência da Vivianita.',
+    ],
+    identidade: {
+      pedraDaAlma: 'Armazena almas de monstros e criaturas e transmite suas propriedades.',
+      thinaun: 'Captura e aprisiona almas.',
+      metalDasAlmas: 'Material estrutural com propriedades espirituais.',
+      mournlode: 'Proteção e purificação espiritual.',
+      vivianita: 'Necromancia, reanimação e manipulação dos mortos.',
+      nota: 'Não misturar suas mecânicas.',
+    },
+  },
 };
 
 export const GEM_LIST = Object.values(GEMS);
@@ -1139,6 +1238,7 @@ export const RARITY_PRICE = {
 
 export function gemPrice(gem) {
   if (!gem) return 0;
+  if (gem.preco === null && !gem.raridade) return null;
   return gem.preco || RARITY_PRICE[gem.raridade] || 250;
 }
 
@@ -1424,7 +1524,16 @@ const RARITY_ALIAS = {
   Lendario: 'lendaria',
 };
 const RARITY_MANA = { comum: 10, incomum: 20, rara: 30, epica: 50, lendaria: 80 };
-const SLOT_LABEL = { arma: 'Arma', armadura: 'Armadura', acessorio: 'Acessório', golem: 'Golem' };
+const SLOT_LABEL = {
+  arma: 'Arma',
+  armadura: 'Armadura',
+  acessorio: 'Acessório',
+  golem: 'Golem',
+  lamina: 'Lâminas',
+  arma_impacto: 'Armas de impacto',
+  arma_fogo: 'Armas de fogo',
+  equipamento_magico: 'Equipamentos mágicos',
+};
 
 const tipoBase = (tipo) => String(tipo || '').toLowerCase().split(/[\s(/]/)[0];
 const parKey = (a, b) => [a, b].sort().join('|');

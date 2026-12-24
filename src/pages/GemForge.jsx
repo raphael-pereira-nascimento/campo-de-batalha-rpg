@@ -58,7 +58,7 @@ function GemaSlot({ label, gema, pedras, onPick, onClear, onDrop }) {
             <span className="forge-gem-icon">{FUSION_ICONS[gema.id] || DEFAULT_ICON}</span>
             <span className="forge-gem-name">{gema.nome}</span>
             <span className="forge-gem-rarity" style={{ color: RARITY_GLOW[gema.raridade] || '#fff' }}>
-              {gema.raridade}
+              {gema.raridade || 'Raridade não definida'}
             </span>
             <span className={`forge-estado ${gema.estado === 'bruta' ? 'bruta' : 'polida'}`}>
               {ESTADO_LABEL[gema.estado] || gema.estado}
@@ -409,7 +409,7 @@ export default function GemForge({ onBack, player, characters = [], onRefresh, w
                   <span>{FUSION_ICONS[g.id] || DEFAULT_ICON}</span>
                   <strong>{g.nome}</strong>
                   <small>
-                    {g.raridade} · {ESTADO_LABEL[g.estado] || g.estado}
+                    {(g.raridade || 'Sem raridade')} · {ESTADO_LABEL[g.estado] || g.estado}
                   </small>
                 </div>
               ))}
@@ -474,7 +474,8 @@ export default function GemForge({ onBack, player, characters = [], onRefresh, w
             <div className="forge-result-name" style={{ color: RARITY_GLOW[preview.raridade] || '#fff' }}>
               {preview.nome}
             </div>
-            <div className="forge-result-rarity">{preview.raridade}</div>
+            {preview.raridade ? <div className="forge-result-rarity">{preview.raridade}</div> : null}
+            {preview.afinidade ? <div className="forge-result-rarity">Afinidade: {preview.afinidade}</div> : null}
 
             <div className="forge-cost">
               <span className="forge-cost-label">Custo da Fusão</span>
@@ -496,6 +497,50 @@ export default function GemForge({ onBack, player, characters = [], onRefresh, w
                 )}
               </div>
             </div>
+
+            {preview.habilidadesEspeciais?.retornoDosMortos ? (
+              <div className="forge-effects">
+                <h4>Habilidade especial — {preview.habilidadesEspeciais.retornoDosMortos.nome}</h4>
+                <div className="forge-ef-list">
+                  <div className="forge-ef-row buff"><span>{preview.habilidadesEspeciais.retornoDosMortos.gatilho}</span></div>
+                  {preview.habilidadesEspeciais.retornoDosMortos.efeitos.map((e, i) => (
+                    <div key={`hm-${i}`} className="forge-ef-row debuff"><span>{e}</span></div>
+                  ))}
+                  <div className="forge-ef-row buff"><span>Duração: {preview.habilidadesEspeciais.retornoDosMortos.duracao}</span></div>
+                  {preview.habilidadesEspeciais.retornoDosMortos.recarga.map((r, i) => (
+                    <div key={`hr-${i}`} className="forge-ef-row buff"><span>Recarga: {r}</span></div>
+                  ))}
+                  <div className="forge-ef-row debuff"><span>{preview.habilidadesEspeciais.retornoDosMortos.restricao}</span></div>
+                </div>
+              </div>
+            ) : null}
+
+            {preview.propriedadesCriaturasReanimadas ? (
+              <div className="forge-effects">
+                <h4>Propriedades das criaturas reanimadas</h4>
+                <div className="forge-ef-list">
+                  {preview.propriedadesCriaturasReanimadas.imunidade.map((e, i) => (
+                    <div key={`ri-${i}`} className="forge-ef-row buff"><span>{e}</span></div>
+                  ))}
+                  {preview.propriedadesCriaturasReanimadas.vulnerabilidades.map((e, i) => (
+                    <div key={`rv-${i}`} className="forge-ef-row debuff"><span>{e}</span></div>
+                  ))}
+                  <div className="forge-ef-row debuff"><span>{preview.propriedadesCriaturasReanimadas.restricao}</span></div>
+                  <div className="forge-ef-row buff"><span>{preview.propriedadesCriaturasReanimadas.permanencia}</span></div>
+                </div>
+              </div>
+            ) : null}
+
+            {Array.isArray(preview.contrapartidas) && preview.contrapartidas.length > 0 ? (
+              <div className="forge-effects">
+                <h4>Contrapartidas e limitações</h4>
+                <div className="forge-ef-list">
+                  {preview.contrapartidas.map((e, i) => (
+                    <div key={`cp-${i}`} className="forge-ef-row debuff"><span>{e}</span></div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <button
               className="forge-fundir"

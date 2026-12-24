@@ -38,6 +38,7 @@ import {
   calcularEstadoCorrupcao,
 } from '../game/corrupcao.js';
 import { getElementoRuna, validarRunas } from '../game/runas.js';
+import { estadoVivianitaDe } from '../game/vivianita.js';
 
 export function hashPassword(password) {
   const salt = randomUUID().replace(/-/g, '');
@@ -530,7 +531,20 @@ function decorateCharacter(row) {
       CORRUPCAO_MIN,
       Math.min(CORRUPCAO_MAX, Number(row.corrupcao) || 0),
     ),
+    // Vivianita: estado aditivo por personagem (padrão quando coluna é nova).
+    vivianita: estadoVivianitaDe(jsonOrObj(row.vivianita)),
   };
+}
+
+/** Persiste o estado da Vivianita ao fim de uma batalha, sem tocar outros campos. */
+export async function sincronizarEstadoVivianita(battle) {
+  for (const p of battle?.participants || []) {
+    if (p.isMonster || !p.characterId || !p.vivianita) continue;
+    await query(
+      'UPDATE characters SET vivianita = $1 WHERE id = $2',
+      [JSON.stringify(estadoVivianitaDe(p)), p.characterId],
+    );
+  }
 }
 
 function jsonOrObj(value) {
