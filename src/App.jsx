@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api, getSocket, getPlayer, getToken, logout, isOffline, setPlayerSession } from './api.js';
 import Home from './pages/Home.jsx';
 import Characters from './pages/Characters.jsx';
 import ConnectionBadge from './components/ConnectionBadge.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { EQUIPAMENTOS, getEquipamentosPorTipo, EQUIP_TIPO, calcularPrecoEquipamento } from './game/equipments.js';
 
 const Lobby = lazy(() => import('./pages/Lobby.jsx'));
@@ -52,6 +53,13 @@ export default function App({ initialView } = {}) {
   // Aba/personagem com que a Loja abre. Permite que o botão "Minerar" de uma
   // ficha abra direto a mineração daquele personagem.
   const [toolShopConfig, setToolShopConfig] = useState({ tab: 'tools', characterId: null });
+  const viewBoundaryRef = useRef(null);
+  // Recupera de uma falha isolada em uma tela sem recarregar o site (preserva a sessão).
+  const voltarDaTelaComErro = () => {
+    const destino = player ? 'characters' : 'home';
+    if (view === destino) viewBoundaryRef.current?.reset();
+    else setView(destino);
+  };
 
   useEffect(() => {
     api
@@ -196,6 +204,7 @@ export default function App({ initialView } = {}) {
     return <div className="loading">Carregando o Campo de Batalha...</div>;
   }
 
+  const renderView = () => {
   if (share) {
     return (
       <Suspense fallback={<div className="loading">Carregando ficha compartilhada...</div>}>
@@ -470,4 +479,18 @@ export default function App({ initialView } = {}) {
       onBackToSheets={() => setView('characters')}
     />
   </Suspense>;
+  };
+
+  // Cada tela tem seu próprio boundary: uma falha em uma view não derruba o App
+  // nem obriga a recarregar o site, e trocar de tela sempre começa limpo.
+  return (
+    <ErrorBoundary
+      ref={viewBoundaryRef}
+      key={view}
+      resetKey={share || view}
+      onBack={voltarDaTelaComErro}
+    >
+      {renderView()}
+    </ErrorBoundary>
+  );
 }

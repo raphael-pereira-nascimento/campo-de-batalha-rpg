@@ -4,7 +4,7 @@ import { isOffline, setServerStatus, saveOfflinePlayer, getOfflinePlayer, getOff
 import { offlineBattle } from './offline/battle.js';
 import { MONSTERS } from './game/monsters.js';
 import { gemIsRaw, getGemaById, GEM_LIST, GEMS, gemPrice, MINERA_VEIOS, polirPedra, verificarFusao } from './game/gems.js';
-import { VEIOS_MATERIAIS, getVeioMaterialById, calcularDropsMonstro, calcularDropsChefe } from './game/mineracao.js';
+import { VEIOS_MATERIAIS, VEIOS_MATERIAIS_LIST, getVeioMaterialById, calcularDropsMonstro, calcularDropsChefe } from './game/mineracao.js';
 import { precoEmCents } from './game/tools.js';
 import { EQUIPMENT, POTIONS, deriveStats, applyMaxMults, aplicarCrescimentoNivel, efeitosDeHabilidades, TAVERN_DRINKS, TAVERN_FOODS } from './game/data.js';
 import {

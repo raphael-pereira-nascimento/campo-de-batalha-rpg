@@ -137,6 +137,7 @@ export default function Battle({ battleId, player, gameData, onExit, onBackToShe
   };
 
   // Timer de turno: se o tempo acabar, o personagem defende automaticamente.
+  const actRef = useRef(null);
   const turnKey = battle?.status === 'in_progress' && isMyTurn ? `${battle.turno}-${battle.currentTurnIndex}` : null;
 
   useEffect(() => {
@@ -146,7 +147,7 @@ export default function Battle({ battleId, player, gameData, onExit, onBackToShe
       setSecondsLeft((s) => {
         if (s <= 1) {
           clearInterval(t);
-          act({ type: 'defend' });
+          actRef.current?.({ type: 'defend' });
           return 0;
         }
         return s - 1;
@@ -288,6 +289,7 @@ export default function Battle({ battleId, player, gameData, onExit, onBackToShe
       setBusy(false);
     }
   };
+  actRef.current = act;
 
   const doAttack = () => {
     const ids = idsDeAlvo(alvoNormalizado(armaSel || {}));

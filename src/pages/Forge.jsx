@@ -175,11 +175,6 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
     );
   }, [equipSelecionado, equipId, materialPrimarioId, materialSecundarioId, gemasSlotadas]);
 
-  const podeCraftar = walletCents >= custoTotal
-    && !!equipSelecionado
-    && !!materialPrimarioId
-    && validacaoRunas.ok;
-
   // Runas: a regra do Aço Rúnico vem dos materiais escolhidos. A validação não
   // inventa compatibilidade por elemento; só aplica limite, elementos
   // diferentes e a potência documentada.
@@ -192,6 +187,11 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
     () => validarRunasEquipamento(runasSelecionadas, materialPrimarioId, materialSecundarioId),
     [runasSelecionadas, materialPrimarioId, materialSecundarioId],
   );
+
+  const podeCraftar = walletCents >= custoTotal
+    && !!equipSelecionado
+    && !!materialPrimarioId
+    && validacaoRunas.ok;
 
   const alternarRuna = (elemento) => {
     setRunasSelecionadas((atuais) => {

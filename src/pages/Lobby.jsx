@@ -102,6 +102,8 @@ export default function Lobby({ player, characters, gameData, onBack, onOpenBatt
     }
   };
 
+  const battleMode = (id) => battles.find((b) => b.id === id)?.mode || 'todos';
+
   const join = async (battleId, selectedTeam) => {
     setBusy(true);
     setError('');
@@ -120,8 +122,6 @@ export default function Lobby({ player, characters, gameData, onBack, onOpenBatt
       setBusy(false);
     }
   };
-
-  const battleMode = (id) => battles.find((b) => b.id === id)?.mode || 'todos';
 
   const monsterList = Object.values(MONSTERS);
 
