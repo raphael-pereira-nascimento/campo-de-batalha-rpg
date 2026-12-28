@@ -2113,7 +2113,12 @@ button.danger {
   align-items: center;
   gap: 4px;
   flex: 1;
-  min-width: 0;
+  min-width: 120px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0,0,0,0.18);
 }
 .stat-bar {
   position: absolute;
@@ -2121,6 +2126,7 @@ button.danger {
   border-radius: 4px;
   transition: width 0.3s;
   pointer-events: none;
+  max-width: 100%;
 }
 .stat-bar-hp { background: linear-gradient(90deg, #1a4a2a, #2ecc71); }
 .stat-bar-mp { background: linear-gradient(90deg, #1a2a5a, #3498db); }
@@ -2137,7 +2143,8 @@ button.danger {
   50% { opacity: 0.6; }
 }
 .stat-input {
-  width: 42px;
+  width: 56px;
+  min-width: 56px;
   background: transparent;
   border: 1px solid var(--border);
   color: var(--fg);

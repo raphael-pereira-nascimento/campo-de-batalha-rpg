@@ -58,7 +58,8 @@ const BUFF_DEBUFF_PRESETS = [
   { id: 'ref_up', name: 'Escudo', icon: '🛡️', type: 'buff', stat: 'reflexos', value: 2 },
   { id: 'ref_down', name: 'Vulnerável', icon: '💔', type: 'debuff', stat: 'reflexos', value: -2 },
   { id: 'regen', name: 'Regenerar', icon: '💚', type: 'buff', stat: 'regen', value: 3 },
-  { id: 'veneno', name: 'Veneno', icon: '☠️', type: 'debuff', stat: 'poison', value: 3 },
+  { id: 'veneno', name: 'Veneno', icon: '☠️', type: 'debuff', stat: 'poison', value: 3, dot: 3 },
+  { id: 'em_chamas', name: 'Em Chamas', icon: '🔥', type: 'debuff', stat: 'burn', value: 3, dot: 3 },
   { id: 'int_up', name: 'Foco', icon: '🧠', type: 'buff', stat: 'inteligencia', value: 2 },
   { id: 'res_up', name: 'Aura', icon: '✨', type: 'buff', stat: 'resistencia', value: 2 },
 ];
@@ -1052,7 +1053,16 @@ const [lastRoll, setLastRoll] = useState(null);
     if (!buffTarget || !buffPreset) return;
     const preset = allPresets.find((b) => b.id === buffPreset);
     if (!preset) return;
-    const eff = { ...preset, duration: buffDuration, uid: uid() };
+    const isDot = preset.stat === 'poison' || preset.stat === 'burn' || preset.stat === 'queimadura';
+    const isHot = preset.stat === 'regen';
+    const valor = Math.max(0, Number(preset.value) || 0);
+    const eff = {
+      ...preset,
+      duration: buffDuration,
+      uid: uid(),
+      dot: isDot ? Math.max(0, Number(preset.dot ?? valor) || 0) : (preset.dot || 0),
+      hot: isHot ? Math.max(0, Number(preset.hot ?? valor) || 0) : (preset.hot || 0),
+    };
     setFighters((prev) => prev.map((f) => {
       if (f.id !== buffTarget) return f;
       return { ...f, statusEffects: [...f.statusEffects, eff] };
@@ -1586,12 +1596,14 @@ const [lastRoll, setLastRoll] = useState(null);
       let f = { ...f0, statusEffects: [...(f0.statusEffects || [])] };
       for (let i = f.statusEffects.length - 1; i >= 0; i--) {
         const e = { ...f.statusEffects[i] };
-        const danoBruto = Math.max(0, Number(e.dot ?? (e.stat === 'poison' ? e.value : 0)) || 0);
+        const isDotStat = ['poison', 'burn', 'queimadura', 'veneno'].includes(e.stat) || e.statusId === 'veneno' || e.statusId === 'queimadura';
+        const danoBruto = Math.max(0, Number(e.dot ?? (isDotStat ? e.value : 0)) || 0);
         const curaBruta = Math.max(0, Number(e.hot ?? (e.stat === 'regen' ? e.value : 0)) || 0);
         if (f.hp > 0 && danoBruto > 0) {
           const dano = Math.min(f.hp, Math.round(danoBruto));
           f.hp -= dano;
-          mensagens.add(`☠️ ${f.name} sofre ${dano} de dano de ${e.name || 'efeito'}`);
+          const iconeDano = e.icon || (e.stat === 'burn' ? '🔥' : '☠️');
+          mensagens.add(`${iconeDano} ${f.name} sofre ${dano} de dano de ${e.name || 'efeito'}`);
         }
         if (f.hp > 0 && curaBruta > 0) {
           const antes = f.hp;
@@ -1875,8 +1887,8 @@ const [lastRoll, setLastRoll] = useState(null);
   }, [diceFaces, diceQty, diceBonus, addLog]);
 
   const renderFighterCard = (f) => {
-    const hpPct = f.hpMax > 0 ? (f.hp / f.hpMax) * 100 : 0;
-    const mpPct = f.mpMax > 0 ? (f.mp / f.mpMax) * 100 : 0;
+    const hpPct = f.hpMax > 0 ? Math.max(0, Math.min(100, (f.hp / f.hpMax) * 100)) : 0;
+    const mpPct = f.mpMax > 0 ? Math.max(0, Math.min(100, (f.mp / f.mpMax) * 100)) : 0;
     const dead = f.hp <= 0;
     const isTurn = initiativeRolled && initiativeOrder.length > 0 && initiativeOrder[currentTurnIndex] === f.id;
     const turnPos = initiativeRolled ? initiativeOrder.indexOf(f.id) + 1 : null;
@@ -1910,10 +1922,14 @@ const [lastRoll, setLastRoll] = useState(null);
               <span className="stat-max">/{f.hpMax}</span>
             </div>
             <div className="stat-btns">
-              <button className="stat-btn stat-btn-dmg" onClick={() => { adjustHp(f.id, -1); addLog(`💔 ${f.name} -1 HP`); }}>-1</button>
+              <button className="stat-btn stat-btn-dmg" onClick={() => { adjustHp(f.id, -100); addLog(`💔 ${f.name} -100 HP`); }}>-100</button>
+              <button className="stat-btn stat-btn-dmg" onClick={() => { adjustHp(f.id, -10); addLog(`💔 ${f.name} -10 HP`); }}>-10</button>
               <button className="stat-btn stat-btn-dmg" onClick={() => { adjustHp(f.id, -5); addLog(`💥 ${f.name} -5 HP`); }}>-5</button>
+              <button className="stat-btn stat-btn-dmg" onClick={() => { adjustHp(f.id, -1); addLog(`💔 ${f.name} -1 HP`); }}>-1</button>
               <button className="stat-btn stat-btn-heal" onClick={() => { adjustHp(f.id, 1); addLog(`💚 ${f.name} +1 HP`); }}>+1</button>
               <button className="stat-btn stat-btn-heal" onClick={() => { adjustHp(f.id, 5); addLog(`💚 ${f.name} +5 HP`); }}>+5</button>
+              <button className="stat-btn stat-btn-heal" onClick={() => { adjustHp(f.id, 10); addLog(`💚 ${f.name} +10 HP`); }}>+10</button>
+              <button className="stat-btn stat-btn-heal" onClick={() => { adjustHp(f.id, 100); addLog(`💚 ${f.name} +100 HP`); }}>+100</button>
             </div>
           </div>
           <div className="fighter-card-bar-row">
