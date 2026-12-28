@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { api, isOffline } from '../api.js';
 import { ATTRIBUTES, ATTRIBUTE_NAMES, SKILL_TYPES, rotuloPoder, ajudaPoder, resumoPoder, rotuloElemento } from '../config.js';
 import { ALVO_LABEL } from '../game/sistema.js';
-import { STATUS_DEFS, STATUS_KEYS, ELEMENTOS } from '../game/data.js';
+import { STATUS_DEFS, STATUS_KEYS, ELEMENTOS, SPELLS } from '../game/data.js';
+import { VARIANTES_ECLIPSE } from '../game/eclipse.js';
+import { SPELLS_ECLIPSE, MONSTER_EFEITOS_NUMERICOS, MAX_MONSTER_GOLPES } from '../game/monsters.js';
 import { NIVEL_GOLPE_MIN, NIVEL_GOLPE_MAX } from '../game/skillValidation.js';
 import AlvoSelect from '../components/AlvoSelect.jsx';
 
@@ -18,8 +20,12 @@ const EMPTY = {
     nome: '', nivel: 1,
     attributes: { forca: 3, inteligencia: 1, resistencia: 3, destreza: 1, reflexos: 1 },
     arma: { nome: '', danoBase: 6 },
-    spells: [], passiva: '', escala_chefe: false, multiplicador_hp: 3,
-    elemento: 'fisico', fraquezas: [], resistencias: [], is_public: false,
+    spells: [], habilidades: [], efeitos: {},
+    especial: '', ultimate: '', passiva: '',
+    escala_chefe: false, multiplicador_hp: 3,
+    elemento: 'fisico', fraquezas: [], resistencias: [],
+    is_eclipse: false, variante_eclipse: '', variante_eclipse_spell: '',
+    is_public: false,
   },
   races: { nome: '', bonus: {}, passiva: '', is_public: false },
   equipment: { tipo: 'arma', nome: '', dano_base: 6, defesa: 4, bonus: {}, penalidade: {}, maleficio: '', is_public: false },
@@ -45,8 +51,49 @@ function skillParaForm(s = {}) {
   };
 }
 
-export default function Registry({ player, gameData, onBack }) {
-  const [tab, setTab] = useState('classes');
+const SPELL_IDS = Object.keys(SPELLS);
+const MONSTER_EFEITO_LABELS = {
+  danoFisicoMult: 'Dano físico causado (1 = normal)',
+  danoMagicoMult: 'Dano mágico causado (1 = normal)',
+  reducaoDanoFisico: 'Redução de dano físico recebido',
+  reducaoDanoMagico: 'Redução de dano mágico recebido',
+  esquivaBonus: 'Bônus de esquiva',
+  rouboVida: 'Roubo de vida',
+};
+
+function monstroParaForm(m = {}) {
+  return {
+    ...EMPTY.monsters,
+    ...m,
+    arma: m.arma || EMPTY.monsters.arma,
+    spells: Array.isArray(m.spells) ? m.spells : [],
+    habilidades: Array.isArray(m.habilidades) ? m.habilidades : [],
+    efeitos: m.efeitos && typeof m.efeitos === 'object' && !Array.isArray(m.efeitos) ? { ...m.efeitos } : {},
+    especial: m.especial || '',
+    ultimate: m.ultimate || '',
+    is_eclipse: !!m.is_eclipse,
+    variante_eclipse: m.variante_eclipse || '',
+    variante_eclipse_spell: m.variante_eclipse_spell || '',
+  };
+}
+
+function resumoEfeitos(efeitos = {}) {
+  const itens = [];
+  for (const [key, label] of Object.entries(MONSTER_EFEITO_LABELS)) {
+    const v = Number(efeitos[key]);
+    if (Number.isFinite(v) && v > 0 && (key.includes('Mult') ? v !== 1 : v > 0)) {
+      const pct = Math.round(v * 100);
+      itens.push(key.includes('Mult') ? `${label}: +${pct}%` : `${label}: ${pct}%`);
+    }
+  }
+  if (efeitos.imune?.length) itens.push(`Imune: ${efeitos.imune.map((s) => STATUS_DEFS[s]?.nome || s).join(', ')}`);
+  if (efeitos.ataqueStatus) itens.push(`Ataque aplica: ${STATUS_DEFS[efeitos.ataqueStatus]?.nome || efeitos.ataqueStatus}`);
+  if (efeitos.voaNatural) itens.push('Voo natural');
+  return itens;
+}
+
+export default function Registry({ player, gameData, onBack, initialTab = 'classes' }) {
+  const [tab, setTab] = useState(initialTab);
   const [scope, setScope] = useState('mine'); // 'mine' | 'world'
   const [data, setData] = useState({ classes: [], monsters: [], races: [], equipment: [], skills: [] });
   const [ranking, setRanking] = useState([]);
@@ -363,16 +410,65 @@ function ClassRegistry({ player, items, scope, searchTerm, gameData, onChanged, 
   );
 }
 
+function SpellPicker({ label, ids, onChange, hint }) {
+  const nomes = ids.map((id) => SPELLS[id]?.nome || id).join(' · ');
+  return (
+    <details className="monster-picker">
+      <summary>
+        <strong>{label}</strong> ({ids.length}/{MAX_MONSTER_GOLPES}): {nomes || 'nenhum'}
+      </summary>
+      <div className="monster-picker-list">
+        {hint && <p className="muted small">{hint}</p>}
+        {SPELL_IDS.map((id) => (
+          <label key={id} className="check-label inline">
+            <input
+              type="checkbox"
+              checked={ids.includes(id)}
+              disabled={!ids.includes(id) && ids.length >= MAX_MONSTER_GOLPES}
+              onChange={() => onChange(id)}
+            />
+            {SPELLS[id].nome} <span className="muted">({SPELLS[id].custo} MP)</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function MonsterRegistry({ player, items, scope, searchTerm, gameData, onChanged, setError, onCopy }) {
   const [form, setForm] = useState(EMPTY.monsters);
   const [editingId, setEditingId] = useState(null);
   const readOnly = scope === 'world';
   const toggleList = (key, val) => setForm((f) => ({ ...f, [key]: f[key].includes(val) ? f[key].filter((v) => v !== val) : [...f[key], val] }));
+  const toggleSpell = (key, id) => setForm((f) => {
+    const cur = f[key] || [];
+    if (cur.includes(id)) return { ...f, [key]: cur.filter((v) => v !== id) };
+    if (cur.length >= MAX_MONSTER_GOLPES) return f;
+    return { ...f, [key]: [...cur, id] };
+  });
+  const toggleImune = (status) => setForm((f) => {
+    const cur = f.efeitos.imune || [];
+    const imune = cur.includes(status) ? cur.filter((s) => s !== status) : [...cur, status];
+    return { ...f, efeitos: { ...f.efeitos, imune } };
+  });
+  const setEfeitoNum = (key) => (e) => setForm((f) => {
+    const v = e.target.value;
+    const efeitos = { ...f.efeitos };
+    if (v === '') delete efeitos[key];
+    else efeitos[key] = Number(v);
+    return { ...f, efeitos };
+  });
+  const setEfeitoBool = (key, checked) => setForm((f) => {
+    const efeitos = { ...f.efeitos };
+    if (checked) efeitos[key] = true;
+    else delete efeitos[key];
+    return { ...f, efeitos };
+  });
   const setAttr = (k) => (e) => setForm((f) => ({ ...f, attributes: { ...f.attributes, [k]: Number(e.target.value) } }));
 
   const save = async (e) => {
     e.preventDefault();
-    if (!form.nome.trim()) return setError('Informe o nome do monstro.');
+    if (!form.nome.trim()) return setError('Informe o nome do inimigo ou chefe.');
     setError('');
     try {
       const payload = { creatorId: player.id, ...form, arma: form.arma.nome ? form.arma : null };
@@ -395,7 +491,7 @@ function MonsterRegistry({ player, items, scope, searchTerm, gameData, onChanged
     <div className="registry-grid">
       {!readOnly && (
         <section className="panel">
-          <h2>{editingId ? 'Editar Monstro' : 'Novo Monstro'}</h2>
+          <h2>{editingId ? 'Editar Inimigo / Chefe' : 'Novo Inimigo / Chefe'}</h2>
           <form onSubmit={save} className="stack">
             <label>Nome<input value={form.nome} onChange={(e) => setForm((f) => ({ ...f, nome: e.target.value }))} maxLength={30} placeholder="Ex.: Fel das Sombras" /></label>
             <div className="form-row">
@@ -407,7 +503,7 @@ function MonsterRegistry({ player, items, scope, searchTerm, gameData, onChanged
               <label>Dano base da arma<input type="number" min={1} max={30} value={form.arma.danoBase} onChange={(e) => setForm((f) => ({ ...f, arma: { ...f.arma, danoBase: Number(e.target.value) } }))} /></label>
               <label className="check-label"><input type="checkbox" checked={form.escala_chefe} onChange={(e) => setForm((f) => ({ ...f, escala_chefe: e.target.checked }))} /> É um CHEFE (escalável)</label>
             </div>
-            <label>Passiva<input value={form.passiva} onChange={(e) => setForm((f) => ({ ...f, passiva: e.target.value }))} maxLength={160} placeholder="Ex.: Regenera HP no início do turno" /></label>
+            <label>Passiva (descrição)<input value={form.passiva} onChange={(e) => setForm((f) => ({ ...f, passiva: e.target.value }))} maxLength={160} placeholder="Ex.: Regenera HP no início do turno" /></label>
             <div className="attrs mini">
               {ATTRIBUTES.map((k) => (
                 <div className="attr-row" key={k}>
@@ -434,9 +530,106 @@ function MonsterRegistry({ player, items, scope, searchTerm, gameData, onChanged
                 <label key={el} className="check-label inline"><input type="checkbox" checked={form.resistencias.includes(el)} onChange={() => toggleList('resistencias', el)} /> {rotuloElemento(el)}</label>
               ))}
             </div>
+
+            <div className="monster-section">
+              <h3>⚔️ Golpes e Habilidades</h3>
+              <SpellPicker
+                label="Golpes"
+                ids={form.spells}
+                onChange={(id) => toggleSpell('spells', id)}
+                hint="Golpes do catálogo SPELLS que o inimigo pode usar no combate."
+              />
+              <SpellPicker
+                label="Habilidades"
+                ids={form.habilidades}
+                onChange={(id) => toggleSpell('habilidades', id)}
+                hint="Golpes adicionais do catálogo; somam-se aos golpes do combatente."
+              />
+              <div className="form-row">
+                <label>
+                  Especial (descritivo)
+                  <select value={form.especial} onChange={(e) => setForm((f) => ({ ...f, especial: e.target.value }))}>
+                    <option value="">Nenhum</option>
+                    {SPELL_IDS.map((id) => <option key={id} value={id}>{SPELLS[id].nome}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Ultimate (descritivo)
+                  <select value={form.ultimate} onChange={(e) => setForm((f) => ({ ...f, ultimate: e.target.value }))}>
+                    <option value="">Nenhum</option>
+                    {SPELL_IDS.map((id) => <option key={id} value={id}>{SPELLS[id].nome}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p className="muted small">Especial e ultimate são exibidos como descrição (bestiário e crônica), sem barras nem mudança nas regras de combate aprovadas.</p>
+            </div>
+
+            <div className="monster-section">
+              <h3>✨ Passivas do motor (efeitos existentes)</h3>
+              {Object.entries(MONSTER_EFEITOS_NUMERICOS).map(([key, [min, max]]) => (
+                <label key={key}>
+                  {MONSTER_EFEITO_LABELS[key]}
+                  <input type="number" step={0.05} min={min} max={max} value={form.efeitos[key] ?? ''}
+                    placeholder="padrão" onChange={setEfeitoNum(key)} />
+                </label>
+              ))}
+              <label>
+                Ataque aplica status
+                <select value={form.efeitos.ataqueStatus || ''} onChange={(e) => setForm((f) => ({
+                  ...f,
+                  efeitos: e.target.value ? { ...f.efeitos, ataqueStatus: e.target.value } : Object.fromEntries(Object.entries(f.efeitos).filter(([k]) => k !== 'ataqueStatus')),
+                }))}>
+                  <option value="">Nenhum</option>
+                  {STATUS_KEYS.map((k) => <option key={k} value={k}>{STATUS_DEFS[k]?.nome || k}</option>)}
+                </select>
+              </label>
+              <div>
+                <span className="muted small">Imune a status: </span>
+                {STATUS_KEYS.map((k) => (
+                  <label key={k} className="check-label inline">
+                    <input type="checkbox" checked={(form.efeitos.imune || []).includes(k)} onChange={() => toggleImune(k)} />
+                    {STATUS_DEFS[k]?.nome || k}
+                  </label>
+                ))}
+              </div>
+              <label className="check-label">
+                <input type="checkbox" checked={!!form.efeitos.voaNatural} onChange={(e) => setEfeitoBool('voaNatural', e.target.checked)} />
+                Voo natural
+              </label>
+            </div>
+
+            <div className="monster-section">
+              <h3>🌑 Modo Eclipse</h3>
+              <label className="check-label">
+                <input type="checkbox" checked={form.is_eclipse} onChange={(e) => setForm((f) => ({ ...f, is_eclipse: e.target.checked }))} />
+                Forçar Eclipse nesta batalha (como o Kraken)
+              </label>
+              {form.escala_chefe && (
+                <>
+                  <label>
+                    Variante Eclipse (chefe)
+                    <select value={form.variante_eclipse} onChange={(e) => setForm((f) => ({ ...f, variante_eclipse: e.target.value }))}>
+                      <option value="">Nenhuma</option>
+                      {Object.values(VARIANTES_ECLIPSE).map((v) => <option key={v.id} value={v.id}>{v.nome}</option>)}
+                    </select>
+                  </label>
+                  {form.variante_eclipse && (
+                    <label>
+                      Golpe da variante no Eclipse
+                      <select value={form.variante_eclipse_spell} onChange={(e) => setForm((f) => ({ ...f, variante_eclipse_spell: e.target.value }))}>
+                        <option value="">Nenhum</option>
+                        {SPELLS_ECLIPSE.map((id) => <option key={id} value={id}>{SPELLS[id]?.nome || id}</option>)}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              <p className="muted small">Reusa as regras já aprovadas do Eclipse: flag de evento, variantes e golpes do Eclipse — sem números novos.</p>
+            </div>
+
             <p className="muted small">Vida = 500 + Resistência × 10 · Mana = (Inteligência Final) × 10. Chefes ganham mais ações conforme o nº de jogadores.</p>
             <PublicToggle form={form} setForm={setForm} />
-            <button type="submit">{editingId ? 'Salvar Alterações' : 'Criar Monstro'}</button>
+            <button type="submit">{editingId ? 'Salvar Alterações' : 'Criar Inimigo / Chefe'}</button>
             {editingId && (
               <button type="button" className="ghost" onClick={() => { setEditingId(null); setError(''); setForm(EMPTY.monsters); }}>Cancelar edição</button>
             )}
@@ -445,47 +638,61 @@ function MonsterRegistry({ player, items, scope, searchTerm, gameData, onChanged
       )}
 
       <section className="panel">
-        <h2>{readOnly ? 'Monstros do mundo' : 'Meus monstros'} ({items.length})</h2>
+        <h2>{readOnly ? 'Inimigos e chefes do mundo' : 'Meus inimigos e chefes'} ({items.length})</h2>
         <div className="registry-list">
-          {items.map((m) => (
-            <div className="registry-card" key={m.id}>
-              <div>
-                <strong>{m.nome}</strong>{' '}
-                {m.escala_chefe && <span className="tag boss-tag">☠️ Chefe ×{m.multiplicador_hp}</span>}
-                <span className="tag">Nv. {m.nivel}</span>
-                {m.elemento && m.elemento !== 'fisico' && <span className="tag">{rotuloElemento(m.elemento)}</span>}
-                {m.is_public && <span className="tag">🌍 público</span>}
-                <span className="tag">por {m.creator_name}</span>
-                <p className="muted">HP {m.attributes.resistencia * 10} · MP {m.attributes.inteligencia * 10} · Arma: {m.arma ? `${m.arma.nome} (${m.arma.danoBase})` : 'sem arma'}</p>
-                {(m.fraquezas?.length > 0 || m.resistencias?.length > 0) && (
-                  <p className="muted">
-                    {m.fraquezas?.length ? `⚠️ fraco: ${m.fraquezas.map(rotuloElemento).join(', ')}` : ''}
-                    {m.fraquezas?.length && m.resistencias?.length ? ' · ' : ''}
-                    {m.resistencias?.length ? `🛡️ resiste: ${m.resistencias.map(rotuloElemento).join(', ')}` : ''}
-                  </p>
+          {items.map((m) => {
+            const efeitos = resumoEfeitos(m.efeitos);
+            const golpes = [...new Set([...(m.spells || []), ...(m.habilidades || [])])].map((id) => SPELLS[id]?.nome || id);
+            return (
+              <div className="registry-card" key={m.id}>
+                <div>
+                  <strong>{m.nome}</strong>{' '}
+                  {m.escala_chefe && <span className="tag boss-tag">☠️ Chefe ×{m.multiplicador_hp}</span>}
+                  <span className="tag">Nv. {m.nivel}</span>
+                  {m.elemento && m.elemento !== 'fisico' && <span className="tag">{rotuloElemento(m.elemento)}</span>}
+                  {m.is_eclipse && <span className="tag">🌑 Eclipse</span>}
+                  {m.variante_eclipse && <span className="tag">🌑 {VARIANTES_ECLIPSE[m.variante_eclipse]?.nome || m.variante_eclipse}</span>}
+                  {m.is_public && <span className="tag">🌍 público</span>}
+                  <span className="tag">por {m.creator_name}</span>
+                  <p className="muted">HP {m.attributes.resistencia * 10} · MP {m.attributes.inteligencia * 10} · Arma: {m.arma ? `${m.arma.nome} (${m.arma.danoBase})` : 'sem arma'}</p>
+                  {(m.fraquezas?.length > 0 || m.resistencias?.length > 0) && (
+                    <p className="muted">
+                      {m.fraquezas?.length ? `⚠️ fraco: ${m.fraquezas.map(rotuloElemento).join(', ')}` : ''}
+                      {m.fraquezas?.length && m.resistencias?.length ? ' · ' : ''}
+                      {m.resistencias?.length ? `🛡️ resiste: ${m.resistencias.map(rotuloElemento).join(', ')}` : ''}
+                    </p>
+                  )}
+                  <p className="muted">✨ {m.passiva || 'Sem passiva'}</p>
+                  {golpes.length > 0 && <p className="muted">⚔️ Golpes/habilidades: {golpes.join(' · ')}</p>}
+                  {(m.especial || m.ultimate) && (
+                    <p className="muted">
+                      {m.especial && <>💥 Especial: {SPELLS[m.especial]?.nome || m.especial} </>}
+                      {m.ultimate && <>🌟 Ultimate: {SPELLS[m.ultimate]?.nome || m.ultimate}</>}
+                    </p>
+                  )}
+                  {efeitos.length > 0 && <p className="muted">🧬 {efeitos.join(' · ')}</p>}
+                </div>
+                {m.creator_id === player.id && !readOnly && (
+                  <div className="registry-actions">
+                    <button className="ghost" onClick={() => { setEditingId(m.id); setForm(monstroParaForm(m)); }}>Editar</button>
+                    <button className="ghost danger" onClick={() => remove(m.id)}>Excluir</button>
+                  </div>
                 )}
-                <p className="muted">✨ {m.passiva || 'Sem passiva'}</p>
+                {readOnly && (
+                  <div className="registry-actions">
+                    <button className="ghost" onClick={() => onCopy(m)}>📋 Copiar para minhas criações</button>
+                  </div>
+                )}
               </div>
-              {m.creator_id === player.id && !readOnly && (
-                <div className="registry-actions">
-                  <button className="ghost" onClick={() => { setEditingId(m.id); setForm({ ...EMPTY.monsters, ...m, arma: m.arma || EMPTY.monsters.arma }); }}>Editar</button>
-                  <button className="ghost danger" onClick={() => remove(m.id)}>Excluir</button>
-                </div>
-              )}
-              {readOnly && (
-                <div className="registry-actions">
-                  <button className="ghost" onClick={() => onCopy(m)}>📋 Copiar para minhas criações</button>
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
           {items.length === 0 && (
             <div className="registry-empty">
               {searchTerm
-                ? <>Nenhum monstro encontrado para “{searchTerm}”.</>
+                ? <>Nenhum inimigo ou chefe encontrado para “{searchTerm}”.</>
                 : scope === 'world'
-                  ? <>O catálogo do mundo ainda não tem monstros. Publique uma criação sua marcando <strong>“Tornar público”</strong>.</>
-                  : <>Você ainda não criou nenhum monstro. Use o formulário ao lado para começar.</>}
+                  ? <>O catálogo do mundo ainda não tem inimigos nem chefes. Publique uma criação sua marcando <strong>“Tornar público”</strong>.</>
+                  : <>Você ainda não criou nenhum inimigo ou chefe. Use o formulário ao lado para começar.</>}
             </div>
           )}
         </div>

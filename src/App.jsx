@@ -53,6 +53,8 @@ export default function App({ initialView } = {}) {
   // Aba/personagem com que a Loja abre. Permite que o botão "Minerar" de uma
   // ficha abra direto a mineração daquele personagem.
   const [toolShopConfig, setToolShopConfig] = useState({ tab: 'tools', characterId: null });
+  // Aba inicial do Registro do Mundo (atalho "Criar inimigos e chefes" abre em Monstros).
+  const [registryTab, setRegistryTab] = useState('classes');
   const viewBoundaryRef = useRef(null);
   // Recupera de uma falha isolada em uma tela sem recarregar o site (preserva a sessão).
   const voltarDaTelaComErro = () => {
@@ -245,7 +247,8 @@ export default function App({ initialView } = {}) {
         customClasses={customClasses}
         onRefresh={refreshCharacters}
         onEnterLobby={() => setView('lobby')}
-        onOpenRegistry={() => setView('registry')}
+        onOpenRegistry={() => { setRegistryTab('classes'); setView('registry'); }}
+        onOpenMonsterRegistry={() => { setRegistryTab('monsters'); setView('registry'); }}
         onOpenCharacterManager={() => setView('characterManager')}
         onOpenCompendium={() => setView('compendium')}
         onOpenRules={() => setView('rules')}
@@ -282,7 +285,7 @@ export default function App({ initialView } = {}) {
 
   if (view === 'registry') {
     return <Suspense fallback={<div className="loading">Carregando...</div>}>
-      <Registry player={player} gameData={gameData} onBack={() => setView('characters')} />
+      <Registry player={player} gameData={gameData} initialTab={registryTab} onBack={() => setView('characters')} />
     </Suspense>;
   }
 

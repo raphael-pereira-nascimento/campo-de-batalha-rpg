@@ -483,7 +483,10 @@ export class BattleManager {
     if (monsterDef?.isEclipse && !eclipse.eclipseAtivo) {
       eclipse = estadoEclipse(30, eclipse.tipo || 'comum');
       battle.eclipse = eclipse;
-      battle.log.push(makeLog('🌑 O Kraken Eclipse traz o evento para esta batalha!', 'enemy'));
+      const origem = monsterDef.id === 'kraken_abismo_eclipse'
+        ? 'O Kraken Eclipse'
+        : (monsterDef.nome || 'Um inimigo eclipseado');
+      battle.log.push(makeLog(`🌑 ${origem} traz o evento para esta batalha!`, 'enemy'));
     }
     // Variante de monstro sorteada durante o Eclipse (regra do criador).
     const variante = sortearVarianteEclipse(eclipse);

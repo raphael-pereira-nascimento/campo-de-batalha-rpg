@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ATTRIBUTE_NAMES } from '../config.js';
+import { ATTRIBUTE_NAMES, rotuloElemento } from '../config.js';
 import {
   danoFisicoAtaque,
   danoFisicoGolpe,
@@ -25,9 +25,10 @@ import {
   dificuldadeDoGolpe,
   exigenciaD20,
 } from '../game/sistema.js';
-import { MONSTERS, chefeHpMultPorAdversarios } from '../game/monsters.js';
+import { MONSTERS, chefeHpMultPorAdversarios, defFromCustomMonster } from '../game/monsters.js';
 import { SPELLS, STATUS_DEFS, EQUIPMENT, armasDeEquipamento, skillFromSpell, penalidadesEquipamento } from '../game/data.js';
-import { estadoEclipse, aplicarVarianteEclipseEmChefe } from '../game/eclipse.js';
+import { api } from '../api.js';
+import { estadoEclipse, aplicarVarianteEclipseEmChefe, VARIANTES_ECLIPSE } from '../game/eclipse.js';
 import { danoDeStatus, normalizarChance } from '../game/combatEffects.js';
 import { golpesDisponiveis } from '../game/skillValidation.js';
 
@@ -470,6 +471,30 @@ function aplicarEclipseDefMesa(def, eclipseAtivo) {
   return d;
 }
 
+// Descrição curta para prévia, ficha na mesa e Crônica (sem barras novas).
+function descreverAtributosMonstroMesa(def) {
+  if (!def) return '';
+  const partes = [];
+  if (def.elemento && def.elemento !== 'fisico') partes.push(`Elemento: ${rotuloElemento(def.elemento)}`);
+  if (def.fraquezas?.length) partes.push(`Fraco: ${def.fraquezas.map(rotuloElemento).join(', ')}`);
+  if (def.resistencias?.length) partes.push(`Resiste: ${def.resistencias.map(rotuloElemento).join(', ')}`);
+  return partes.join(' · ');
+}
+
+function descreverMonstroMesa(def, eclipseAtivo = false) {
+  if (!def) return '';
+  const partes = [descreverAtributosMonstroMesa(def)];
+  const golpes = (def.spells || []).map((s) => SPELLS[s]?.nome || s);
+  if (golpes.length) partes.push(`Golpes: ${golpes.join(', ')}`);
+  if (def.passiva) partes.push(`Passiva: ${def.passiva}`);
+  if (def.especial) partes.push(`Especial: ${SPELLS[def.especial]?.nome || def.especial}`);
+  if (def.ultimate) partes.push(`Ultimate: ${SPELLS[def.ultimate]?.nome || def.ultimate}`);
+  if (eclipseAtivo && def.varianteEclipse?.spell) {
+    partes.push(`Eclipse: ${SPELLS[def.varianteEclipse.spell]?.nome || def.varianteEclipse.spell}`);
+  }
+  return partes.filter(Boolean).join(' · ');
+}
+
 export default function TableBattle({ onBack, characters = [], gameData }) {
   const rollTimers = useRef(new Set());
   useEffect(() => () => {
@@ -509,6 +534,13 @@ const [lastRoll, setLastRoll] = useState(null);
   const [importTeam, setImportTeam] = useState('ally');
   const [bossId, setBossId] = useState('');
   const [bossEclipse, setBossEclipse] = useState(false);
+  const [customMonsters, setCustomMonsters] = useState([]);
+
+  useEffect(() => {
+    api.listCustomMonsters()
+      .then((d) => setCustomMonsters(d.monsters || []))
+      .catch(() => setCustomMonsters([]));
+  }, []);
 
   // Estados das ações rápidas (espelham o painel do Campo de Batalha)
   const [actionMode, setActionMode] = useState('attack'); // attack | spell | item
@@ -904,43 +936,65 @@ const [lastRoll, setLastRoll] = useState(null);
     initWpnState,
   ]);
 
+  const customDefs = useMemo(
+    () => customMonsters.map((row) => ({ ...defFromCustomMonster(row), creator_name: row.creator_name })),
+    [customMonsters],
+  );
+  const bestiario = useMemo(
+    () => ({ ...MONSTERS, ...Object.fromEntries(customDefs.map((d) => [d.id, d])) }),
+    [customDefs],
+  );
   const bosses = useMemo(
     () => Object.values(MONSTERS)
       .filter((m) => m.tipo === 'chefe')
       .sort((a, b) => (a.nivel || 0) - (b.nivel || 0)),
     [],
   );
+  const chefesCustom = useMemo(
+    () => customDefs.filter((m) => m.escalaChefe).sort((a, b) => (a.nivel || 0) - (b.nivel || 0)),
+    [customDefs],
+  );
+  const inimigosCustom = useMemo(
+    () => customDefs.filter((m) => !m.escalaChefe).sort((a, b) => (a.nivel || 0) - (b.nivel || 0)),
+    [customDefs],
+  );
 
   const addBoss = useCallback(() => {
-    const baseDef = MONSTERS[bossId];
+    const baseDef = bestiario[bossId];
     if (!baseDef) return;
-    const eclipseAtivo = !!(bossEclipse && baseDef.varianteEclipse);
+    const eclipseAtivo = !!(bossEclipse && (baseDef.varianteEclipse || baseDef.isEclipse));
     const def = aplicarEclipseDefMesa(baseDef, eclipseAtivo);
     const cfg = PROTECTION_CHEFS[baseDef.id];
     const protection = cfg ? makeProtection(cfg, eclipseAtivo) : null;
     const f = makeFighter(
-      `${eclipseAtivo ? '🌑 ' : ''}${def.icone || '👑'} ${def.nome}`,
+      `${eclipseAtivo ? '🌑 ' : ''}${def.icone || (def.escalaChefe ? '👑' : '👹')} ${def.nome}`,
       'enemy',
       { ...def.attributes },
       {
         protection,
-        _bossId: baseDef.id,
+        ...(def.escalaChefe ? { _bossId: baseDef.id } : {}),
         _bossEclipse: eclipseAtivo,
         _eclipse: eclipseAtivo || !!baseDef.isEclipse || null,
+        level: def.nivel || 1,
         spells: def.spells || [],
         passiva: def.passiva || baseDef.passiva || '',
         efeitos: def.efeitos || baseDef.efeitos || {},
+        elemento: def.elemento || null,
         monsterDef: { ...baseDef },
       }
     );
-    const hpMax = calcBossHpMax(baseDef, fighters, eclipseAtivo, f.id);
-    const bossFighter = { ...f, hp: hpMax, hpMax, hpMaxOriginal: hpMax };
+    const hpMax = def.escalaChefe ? calcBossHpMax(baseDef, fighters, eclipseAtivo, f.id) : f.hpMax;
+    const novoFighter = {
+      ...f,
+      hp: hpMax, hpMax, hpMaxOriginal: hpMax,
+      _descritivo: descreverMonstroMesa(def, eclipseAtivo),
+    };
     setFighters((prevFighters) => {
-      const next = [...prevFighters, bossFighter];
+      const next = [...prevFighters, novoFighter];
       return next.map((x) => {
         if (!x._bossId) return x;
-        const bd = MONSTERS[x._bossId];
-        if (!bd) return x;
+        const bd = bestiario[x._bossId];
+        if (!bd || !bd.escalaChefe) return x;
         const novoMax = calcBossHpMax(bd, next, !!x._bossEclipse, x.id);
         if (novoMax === x.hpMax) return x;
         const ratio = x.hpMax > 0 ? x.hp / x.hpMax : 1;
@@ -948,14 +1002,14 @@ const [lastRoll, setLastRoll] = useState(null);
         return { ...x, hpMax: novoMax, hp: novoHp, hpMaxOriginal: novoMax };
       });
     });
-    if (initiativeRolled) setInitiativeOrder((prevOrder) => [...prevOrder, bossFighter.id]);
-    const golpes = (def.spells || []).map((s) => SPELLS[s]?.nome || s).join(', ');
+    if (initiativeRolled) setInitiativeOrder((prevOrder) => [...prevOrder, novoFighter.id]);
     const protoTxt = protection
       ? ` 🛡️ Proteção: ${protection.hp}/${protection.maxHp} (${eclipseAtivo ? 'Eclipse' : 'normal'})`
       : '';
-    addLog(`👑 ${def.nome} (Nv.${baseDef.nivel}) entra na mesa como inimigo! HP ${hpMax}. Passiva: ${def.passiva || '—'}${golpes ? ` Golpes: ${golpes}.` : ''}${protoTxt}`);
+    const desc = novoFighter._descritivo;
+    addLog(`${def.escalaChefe ? '👑' : '👹'} ${def.nome} (Nv.${baseDef.nivel}) entra na mesa como inimigo! HP ${hpMax}.${desc ? ` ${desc}.` : ''}${protoTxt}`);
     setBossId('');
-  }, [bossId, addLog, initiativeRolled, bossEclipse, fighters]);
+  }, [bossId, addLog, initiativeRolled, bossEclipse, fighters, bestiario]);
 
   // Reescala HP de chefes quando personagens/combatentes são adicionados/removidos.
   useEffect(() => {
@@ -963,8 +1017,8 @@ const [lastRoll, setLastRoll] = useState(null);
       let changed = false;
       const next = prev.map((f) => {
         if (!f._bossId) return f;
-        const bd = MONSTERS[f._bossId];
-        if (!bd) return f;
+        const bd = bestiario[f._bossId];
+        if (!bd || !bd.escalaChefe) return f;
         const novoMax = calcBossHpMax(bd, prev, !!f._bossEclipse, f.id);
         if (novoMax === f.hpMax) return f;
         changed = true;
@@ -974,7 +1028,7 @@ const [lastRoll, setLastRoll] = useState(null);
       });
       return changed ? next : prev;
     });
-  }, [fighters]);
+  }, [fighters, bestiario]);
 
   // Rola iniciativa (D20 + VEL) para todos que ainda não têm e define a ordem de turnos.
   const rollInitiative = useCallback(() => {
@@ -1834,6 +1888,7 @@ const [lastRoll, setLastRoll] = useState(null);
           {turnPos && <span className="turn-pos">#{turnPos}</span>}
           <button className="ghost remove-x" onClick={() => removeFighter(f.id)}>✕</button>
         </div>
+        {f._descritivo && <div className="muted small">{f._descritivo}</div>}
         <div className="fighter-card-stats-row">
           {[
             { label: 'INI', val: f.initiative ?? '—' },
@@ -2076,19 +2131,39 @@ const [lastRoll, setLastRoll] = useState(null);
           </section>
 
           <section className="panel">
-            <h2>👑 Adicionar Chefão de Bioma</h2>
-            <p className="muted small">Entra como inimigo com os atributos do bestiário. Golpes, passiva, especial e ultimate vão para a crônica.</p>
+            <h2>👑 Adicionar Inimigos e Chefões</h2>
+            <p className="muted small">Entra como inimigo com os atributos do bestiário ou do Registro do Mundo. Elemento, golpes, passiva, especial, ultimate e efeitos vão para a crônica.</p>
             <div className="table-battle-form">
               <select value={bossId} onChange={(e) => setBossId(e.target.value)}>
-                <option value="">Escolha um chefão...</option>
-                {bosses.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.icone || '👑'} {b.nome} (Nv.{b.nivel}){b.bioma ? ` — ${b.bioma}` : ''}
-                  </option>
-                ))}
+                <option value="">Escolha um inimigo ou chefão...</option>
+                <optgroup label="Chefões do bestiário">
+                  {bosses.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.icone || '👑'} {b.nome} (Nv.{b.nivel}){b.bioma ? ` — ${b.bioma}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+                {chefesCustom.length > 0 && (
+                  <optgroup label="Chefes do Registro do Mundo">
+                    {chefesCustom.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        👑 {b.nome} (Nv.{b.nivel}) — {b.creator_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {inimigosCustom.length > 0 && (
+                  <optgroup label="Inimigos do Registro do Mundo">
+                    {inimigosCustom.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        👹 {m.nome} (Nv.{m.nivel}) — {m.creator_name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
-              <button onClick={addBoss} disabled={!bossId}>Invocar chefão</button>
-              {bossId && (PROTECTION_CHEFS[bossId] || MONSTERS[bossId]?.varianteEclipse) && (
+              <button onClick={addBoss} disabled={!bossId}>Invocar</button>
+              {bossId && (PROTECTION_CHEFS[bossId] || bestiario[bossId]?.varianteEclipse || bestiario[bossId]?.isEclipse) && (
                 <label className="check-label inline" style={{ marginLeft: 10 }}>
                   <input
                     type="checkbox"
@@ -2100,27 +2175,30 @@ const [lastRoll, setLastRoll] = useState(null);
               )}
             </div>
             {bossId && (() => {
-              const b = MONSTERS[bossId];
+              const b = bestiario[bossId];
               const cfg = PROTECTION_CHEFS[bossId];
               if (!b) return null;
-              const proto = cfg ? makeProtection(cfg, bossEclipse) : null;
+              const eclipseEscolhido = bossEclipse && (b.varianteEclipse || b.isEclipse);
+              const proto = cfg ? makeProtection(cfg, eclipseEscolhido) : null;
               return (
                 <div className="muted small" style={{ marginTop: 8 }}>
                   {(() => {
-                    const defMes = aplicarEclipseDefMesa(b, bossEclipse);
+                    const defMes = aplicarEclipseDefMesa(b, eclipseEscolhido);
                     return (
                       <>
-                        <div><strong>Passiva:</strong> {defMes.passiva}</div>
-                        <div><strong>Golpes:</strong> {(defMes.spells || []).map((s) => SPELLS[s]?.nome || s).join(' · ')}</div>
-                        {(defMes.especial || defMes.ultimate || b.varianteEclipse?.spell) && (
+                        <div><strong>Passiva:</strong> {defMes.passiva || '—'}</div>
+                        <div><strong>Golpes:</strong> {(defMes.spells || []).map((s) => SPELLS[s]?.nome || s).join(' · ') || '—'}</div>
+                        {(defMes.especial || defMes.ultimate || (eclipseEscolhido && b.varianteEclipse?.spell)) && (
                           <div>
                             {defMes.especial && <><strong>Especial:</strong> {SPELLS[defMes.especial]?.nome || defMes.especial} </>}
                             {defMes.ultimate && <><strong>Ultimate:</strong> {SPELLS[defMes.ultimate]?.nome || defMes.ultimate}</>}
-                            {bossEclipse && b.varianteEclipse?.spell && (
+                            {eclipseEscolhido && b.varianteEclipse?.spell && (
                               <> · <strong>Eclipse:</strong> {SPELLS[b.varianteEclipse.spell]?.nome || b.varianteEclipse.spell}</>
                             )}
                           </div>
                         )}
+                        {descreverAtributosMonstroMesa(defMes) && <div>{descreverAtributosMonstroMesa(defMes)}</div>}
+                        {b.variante_eclipse && <div>🌑 Variante: {VARIANTES_ECLIPSE[b.variante_eclipse]?.desc}</div>}
                       </>
                     );
                   })()}
@@ -2128,7 +2206,7 @@ const [lastRoll, setLastRoll] = useState(null);
                     <div style={{ marginTop: 6, padding: 6, background: 'rgba(255, 209, 102, 0.12)', border: '1px solid var(--accent-2)', borderRadius: 8 }}>
                       <strong>🛡️ Proteção do chefe:</strong> {proto.hp}/{proto.maxHp} HP ・
                       vulnerável {cfg.vulnerableTurns}t ・ recarrega {cfg.rechargeTurns}t
-                      {bossEclipse ? ' (Eclipse: +50% HP)' : ''}
+                      {eclipseEscolhido ? ' (Eclipse: +50% HP)' : ''}
                     </div>
                   )}
                 </div>

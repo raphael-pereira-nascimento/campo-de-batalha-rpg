@@ -1,5 +1,7 @@
 import { query } from '../db/index.js';
-import { CLASSES, ATTRIBUTE_KEYS } from '../game/data.js';
+import { CLASSES, ATTRIBUTE_KEYS, SPELLS, STATUS_KEYS } from '../game/data.js';
+import { SPELLS_ECLIPSE, MONSTER_EFEITOS_NUMERICOS, MAX_MONSTER_GOLPES } from '../game/monsters.js';
+import { VARIANTES_ECLIPSE } from '../game/eclipse.js';
 import { clamp } from '../utils.js';
 import { validateCustomSkill, decorateCustomSkill } from './skillValidation.js';
 
@@ -109,6 +111,38 @@ function sanitizeElementList(list) {
   return list.filter((el) => ELEMENTOS.includes(el) && el !== 'fisico');
 }
 
+// Golpes e habilidades vêm do catálogo SPELLS (mesma fonte do bestiário e da IA).
+function sanitizeMonsterSpells(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const id = String(raw || '').trim();
+    if (!SPELLS[id] || out.includes(id)) continue;
+    out.push(id);
+    if (out.length >= MAX_MONSTER_GOLPES) break;
+  }
+  return out;
+}
+
+// Só aceita efeitos já suportados pelo motor de combate (nada de regra nova).
+function sanitizeMonsterEfeitos(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const out = {};
+  for (const [key, [min, max]] of Object.entries(MONSTER_EFEITOS_NUMERICOS)) {
+    const raw = Number(input[key]);
+    if (Number.isFinite(raw) && raw > 0) {
+      out[key] = Math.max(min, Math.min(max, Math.round(raw * 100) / 100));
+    }
+  }
+  if (Array.isArray(input.imune)) {
+    const imune = [...new Set(input.imune.filter((s) => STATUS_KEYS.includes(s)))];
+    if (imune.length) out.imune = imune;
+  }
+  if (STATUS_KEYS.includes(input.ataqueStatus)) out.ataqueStatus = input.ataqueStatus;
+  if (input.voaNatural === true) out.voaNatural = true;
+  return out;
+}
+
 export function validateCustomMonster(input) {
   const nome = String(input.nome || '').trim();
   if (!nome) throw new Error('Informe o nome do monstro.');
@@ -119,6 +153,10 @@ export function validateCustomMonster(input) {
     attributes[key] = Number.isNaN(v) ? 1 : Math.max(1, Math.min(12, v));
   }
   const elemento = ELEMENTOS.includes(input.elemento) && input.elemento !== 'fisico' ? input.elemento : 'fisico';
+  const escala_chefe = !!input.escala_chefe;
+  const variante_eclipse = escala_chefe && VARIANTES_ECLIPSE[input.variante_eclipse]
+    ? input.variante_eclipse
+    : null;
   return {
     nome,
     nivel,
@@ -129,13 +167,23 @@ export function validateCustomMonster(input) {
           danoBase: Math.max(1, Number(input.arma.danoBase) || 6),
         }
       : null,
-    spells: Array.isArray(input.spells) ? input.spells : [],
+    spells: sanitizeMonsterSpells(input.spells),
+    habilidades: sanitizeMonsterSpells(input.habilidades),
+    efeitos: sanitizeMonsterEfeitos(input.efeitos),
+    // Especial/ultimate são descritivos (como no bestiário): não ativam barras.
+    especial: SPELLS[input.especial] ? input.especial : null,
+    ultimate: SPELLS[input.ultimate] ? input.ultimate : null,
     passiva: String(input.passiva || '').trim(),
-    escala_chefe: !!input.escala_chefe,
+    escala_chefe,
     multiplicador_hp: Math.max(0.5, Number(input.multiplicador_hp) || 3),
     elemento,
     fraquezas: sanitizeElementList(input.fraquezas),
     resistencias: sanitizeElementList(input.resistencias),
+    is_eclipse: !!input.is_eclipse,
+    variante_eclipse,
+    variante_eclipse_spell: variante_eclipse && SPELLS_ECLIPSE.includes(input.variante_eclipse_spell)
+      ? input.variante_eclipse_spell
+      : null,
     is_public: !!input.is_public,
   };
 }
@@ -144,9 +192,10 @@ export async function createCustomMonster(creatorId, input) {
   const data = validateCustomMonster(input);
   const { rows } = await query(
     `INSERT INTO custom_monsters
-      (creator_id, nome, nivel, attributes, arma, spells, passiva, escala_chefe, multiplicador_hp,
-       elemento, fraquezas, resistencias, is_public)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+      (creator_id, nome, nivel, attributes, arma, spells, habilidades, efeitos, especial, ultimate,
+       passiva, escala_chefe, multiplicador_hp, elemento, fraquezas, resistencias,
+       is_eclipse, variante_eclipse, variante_eclipse_spell, is_public)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
      RETURNING *`,
     [
       creatorId,
@@ -155,12 +204,19 @@ export async function createCustomMonster(creatorId, input) {
       JSON.stringify(data.attributes),
       data.arma ? JSON.stringify(data.arma) : null,
       JSON.stringify(data.spells),
+      JSON.stringify(data.habilidades),
+      JSON.stringify(data.efeitos),
+      data.especial,
+      data.ultimate,
       data.passiva,
       data.escala_chefe,
       data.multiplicador_hp,
       data.elemento,
       JSON.stringify(data.fraquezas),
       JSON.stringify(data.resistencias),
+      data.is_eclipse,
+      data.variante_eclipse,
+      data.variante_eclipse_spell,
       data.is_public,
     ],
   );
@@ -192,22 +248,31 @@ export async function updateCustomMonster(id, creatorId, input) {
   const data = validateCustomMonster(input);
   const { rows } = await query(
     `UPDATE custom_monsters
-     SET nome = $1, nivel = $2, attributes = $3, arma = $4, spells = $5, passiva = $6,
-         escala_chefe = $7, multiplicador_hp = $8, elemento = $9, fraquezas = $10,
-         resistencias = $11, is_public = $12
-     WHERE id = $13 RETURNING *`,
+     SET nome = $1, nivel = $2, attributes = $3, arma = $4, spells = $5,
+         habilidades = $6, efeitos = $7, especial = $8, ultimate = $9, passiva = $10,
+         escala_chefe = $11, multiplicador_hp = $12, elemento = $13, fraquezas = $14,
+         resistencias = $15, is_eclipse = $16, variante_eclipse = $17,
+         variante_eclipse_spell = $18, is_public = $19
+     WHERE id = $20 RETURNING *`,
     [
       data.nome,
       data.nivel,
       JSON.stringify(data.attributes),
       data.arma ? JSON.stringify(data.arma) : null,
       JSON.stringify(data.spells),
+      JSON.stringify(data.habilidades),
+      JSON.stringify(data.efeitos),
+      data.especial,
+      data.ultimate,
       data.passiva,
       data.escala_chefe,
       data.multiplicador_hp,
       data.elemento,
       JSON.stringify(data.fraquezas),
       JSON.stringify(data.resistencias),
+      data.is_eclipse,
+      data.variante_eclipse,
+      data.variante_eclipse_spell,
       data.is_public,
       id,
     ],
@@ -238,8 +303,11 @@ export function decorateMonster(row) {
     attributes: parseJson(row.attributes, {}),
     arma: parseJson(row.arma, null),
     spells: parseJson(row.spells, []),
+    habilidades: parseJson(row.habilidades, []),
+    efeitos: parseJson(row.efeitos, {}),
     fraquezas: parseJson(row.fraquezas, []),
     resistencias: parseJson(row.resistencias, []),
+    is_eclipse: !!row.is_eclipse,
     multiplicador_hp: Number(row.multiplicador_hp),
   };
 }

@@ -1149,6 +1149,37 @@ button.danger {
   margin-right: 10px;
   font-size: 13px;
 }
+.monster-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.monster-section h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.monster-picker {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.monster-picker summary {
+  cursor: pointer;
+  word-break: break-word;
+}
+.monster-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
 
 /* ── Golpes multi-alvo (área / cone / explosão) ───────────────────────── */
 .hint {

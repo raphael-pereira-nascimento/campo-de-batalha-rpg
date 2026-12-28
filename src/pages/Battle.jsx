@@ -18,12 +18,33 @@ import {
   calorEstado,
   fumacaEstado,
 } from '../game/sistema.js';
-import { melhorArma, armasDeEquipamento, skillFromSpell } from '../game/data.js';
+import { melhorArma, armasDeEquipamento, skillFromSpell, SPELLS } from '../game/data.js';
 
 const CLASS_ICONS = { guerreiro: '🛡️', mago: '🔮', arqueiro: '🏹', clerigo: '✝️', assassino: '🗡️', paladino: '⚔️' };
 const MONSTER_ICON = '👾';
 const BOSS_ICON = '👹';
 const TURN_SECONDS = 45;
+
+// Descrição dos campos cadastrados no Registro do Mundo (sem barras novas).
+function descricaoMonstroCustom(def) {
+  if (!def) return '';
+  const partes = [];
+  if (def.elemento && def.elemento !== 'fisico') partes.push(`Elemento: ${rotuloElemento(def.elemento)}`);
+  if (def.fraquezas?.length) partes.push(`Fraco: ${def.fraquezas.map(rotuloElemento).join(', ')}`);
+  if (def.resistencias?.length) partes.push(`Resiste: ${def.resistencias.map(rotuloElemento).join(', ')}`);
+  const golpes = (def.spells || []).map((id) => SPELLS[id]?.nome || id);
+  if (golpes.length) partes.push(`Golpes/habilidades: ${golpes.join(', ')}`);
+  if (def.passiva) partes.push(`Passiva: ${def.passiva}`);
+  if (def.especial) partes.push(`Especial: ${SPELLS[def.especial]?.nome || def.especial}`);
+  if (def.ultimate) partes.push(`Ultimate: ${SPELLS[def.ultimate]?.nome || def.ultimate}`);
+  if (def.isEclipse) partes.push('Força o Eclipse na batalha');
+  if (def.varianteEclipse?.spell) partes.push(`Eclipse: ${SPELLS[def.varianteEclipse.spell]?.nome || def.varianteEclipse.spell}`);
+  const efeitos = Object.entries(def.efeitos || {})
+    .filter(([k]) => k !== 'voaNatural')
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
+  if (efeitos.length) partes.push(`Efeitos: ${efeitos.join(', ')}`);
+  return partes.join(' · ');
+}
 
 export default function Battle({ battleId, player, gameData, onExit, onBackToSheets }) {
   const [battle, setBattle] = useState(null);
@@ -599,7 +620,7 @@ export default function Battle({ battleId, player, gameData, onExit, onBackToShe
               </div>
               <div className="master-enemies">
                 {enemies.map((e) => (
-                  <span className="tag" key={e.characterId}>
+                  <span className="tag" key={e.characterId} title={descricaoMonstroCustom(e.monsterDef)}>
                     {e.monsterName}
                     <button className="ghost remove-x" onClick={() => removeMonster(e.characterId)} disabled={busy}>
                       ✕
@@ -1336,7 +1357,9 @@ function VictoryPanel({ battle, player, onExit }) {
 export function FfFighter({ p, index, mirrored, current, gameData, floats = [], selected, selectTarget, onToggleDrunk }) {
   const isCurrent = !!current && (current.characterId === p.characterId || current.uid === p.uid);
   const icon = p.isMonster ? (p.isBoss ? BOSS_ICON : MONSTER_ICON) : CLASS_ICONS[p.cls] || '🧙';
-  const ehKraken = !!p.isMonster && !!(p.isEclipse || p.monsterDef?.isEclipse);
+  const ehKraken = !!p.isMonster && !!(p.monsterDef?.passivaEclipse || p.monsterDef?.id === 'kraken');
+  const mdCustom = p.isMonster && !ehKraken ? (p.monsterDef || null) : null;
+  const descCustom = descricaoMonstroCustom(mdCustom);
   const passivaEclipse = ehKraken ? (p.monsterDef?.passivaEclipse || null) : null;
   const habilidadesKraken = ehKraken ? (p.habilidades || p.monsterDef?.habilidades || []) : [];
   const arenaDoMonstro = p.isMonster ? (p.arenaEffect || p.monsterDef?.arenaEffect || null) : null;
@@ -1396,6 +1419,19 @@ export function FfFighter({ p, index, mirrored, current, gameData, floats = [], 
         </span>
       )}
       {p.eclipse && <span className="tag eclipse-tag" title="Monstro fortalecido pelo Eclipse.">🩸 Eclipse</span>}
+      {mdCustom?.elemento && mdCustom.elemento !== 'fisico' && (
+        <span className="tag" title="Elemento do ataque do monstro.">{rotuloElemento(mdCustom.elemento)}</span>
+      )}
+      {mdCustom?.isEclipse && (
+        <span className="tag eclipse-tag" title="Força o evento de Eclipse nesta batalha.">🌑 Eclipse forçado</span>
+      )}
+      {mdCustom?.especial && (
+        <span className="tag" title="Especial cadastrado (descritivo, sem barra).">💥 {SPELLS[mdCustom.especial]?.nome || mdCustom.especial}</span>
+      )}
+      {mdCustom?.ultimate && (
+        <span className="tag" title="Ultimate cadastrado (descritivo, sem barra).">🌟 {SPELLS[mdCustom.ultimate]?.nome || mdCustom.ultimate}</span>
+      )}
+      {descCustom && <span className="tag" title={descCustom}>📖 {mdCustom?.passiva || 'Detalhes do monstro'}</span>}
       {ehKraken && (
         <span className="tag" title={p.passiva || 'Kraken do Abismo Eclipse'}>
           🌑 Kraken · {passivaEclipse?.nome || 'Coração da Tempestade'}

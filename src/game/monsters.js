@@ -9,6 +9,7 @@
 
 import { manaMaxFrom } from './sistema.js';
 import { SPELLS, skillFromSpell } from './data.js';
+import { VARIANTES_ECLIPSE } from './eclipse.js';
 
 export const MONSTERS = {
   manequim: {
@@ -459,20 +460,64 @@ export function monsterXpHorda(def) {
   return monsterXp(def, def?.horda?.quantidade || 1);
 }
 
-// Converte um monstro customizado (do banco) em definição do bestiário.
+// Golpes do Eclipse (PROVISÓRIO: só usáveis na variante eclipsada).
+export const SPELLS_ECLIPSE = [
+  'abismo_eclipsado', 'fome_da_copa', 'pestilencia_eclipsada',
+  'inverno_eclipsado', 'fenda_eclipsada', 'cataclismo_eclipsado',
+  'sol_negro', 'desmoronamento_eclipsado',
+].filter((id) => !!SPELLS[id]);
+
+// Efeitos numéricos já suportados pelo motor para monstros (mesmas chaves do bestiário).
+export const MONSTER_EFEITOS_NUMERICOS = {
+  danoFisicoMult: [0.1, 3],
+  danoMagicoMult: [0.1, 3],
+  reducaoDanoFisico: [0, 0.9],
+  reducaoDanoMagico: [0, 0.9],
+  esquivaBonus: [0, 0.5],
+  rouboVida: [0, 1],
+};
+export const MAX_MONSTER_GOLPES = 8;
+
+// Converte um monstro customizado (do banco ou do registro offline) em
+// definição do bestiário, preservando elementos, golpes, efeitos e Eclipse.
 export function defFromCustomMonster(row) {
+  const efeitos = row.efeitos && typeof row.efeitos === 'object' && !Array.isArray(row.efeitos)
+    ? { ...row.efeitos }
+    : {};
+  const spells = Array.isArray(row.spells) ? [...row.spells] : [];
+  const habilidades = Array.isArray(row.habilidades) ? [...row.habilidades] : [];
+  const varianteBase = row.variante_eclipse ? VARIANTES_ECLIPSE[row.variante_eclipse] : null;
+  const varianteEclipse = row.escala_chefe && varianteBase
+    ? {
+        sufixo: varianteBase.prefixo,
+        spell: SPELLS_ECLIPSE.includes(row.variante_eclipse_spell) ? row.variante_eclipse_spell : null,
+        passiva: varianteBase.desc,
+        efeitos: { ...varianteBase.efeitos },
+      }
+    : null;
   return {
     id: row.id,
     nome: row.nome,
     tipo: row.escala_chefe ? 'chefe' : 'inimigo',
     nivel: row.nivel,
     attributes: row.attributes,
-    arma: row.arma,
-    spells: row.spells,
+    arma: row.arma ? { ...row.arma, elemento: row.arma.elemento || row.elemento || null } : null,
+    // Habilidades entram na lista de golpes do combatente (mesma regra da variante Eclipse).
+    spells: [...new Set([...spells, ...habilidades])],
     passiva: row.passiva || '',
-    efeitos: {},
+    efeitos,
     escalaChefe: row.escala_chefe,
     multiplicadorHP: Number(row.multiplicador_hp) || 3,
+    elemento: row.elemento || null,
+    fraquezas: Array.isArray(row.fraquezas) ? [...row.fraquezas] : [],
+    resistencias: Array.isArray(row.resistencias) ? [...row.resistencias] : [],
+    // Descritivos (como os chefes do bestiário): não criam barras nem mudam regras.
+    especial: row.especial || null,
+    ultimate: row.ultimate || null,
+    habilidades,
+    isEclipse: !!row.is_eclipse,
+    varianteEclipse,
+    voaNatural: !!efeitos.voaNatural,
   };
 }
 

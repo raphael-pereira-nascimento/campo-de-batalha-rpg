@@ -1,7 +1,7 @@
 import { BattleManager } from '../game/battleManager.js';
-import { MONSTERS } from '../game/monsters.js';
+import { MONSTERS, defFromCustomMonster } from '../game/monsters.js';
 import { pickMonsterAction } from './ai.js';
-import { addOfflineCoins, getOfflineCharacters, saveOfflineCharacter } from './storage.js';
+import { addOfflineCoins, getOfflineCharacters, listOfflineCustom, saveOfflineCharacter } from './storage.js';
 import { estadoMundo } from '../game/calendar.js';
 
 class OfflineBattle {
@@ -86,9 +86,15 @@ class OfflineBattle {
     return battle.id;
   }
 
-  addMonster(monsterKey, modoChefeDinamico = false) {
+  addMonster(monsterKey, modoChefeDinamico = false, customMonsterId = null) {
     if (!this.battleId) return;
-    const def = MONSTERS[monsterKey];
+    let def = null;
+    if (customMonsterId) {
+      const row = listOfflineCustom('monsters').find((m) => m.id === customMonsterId);
+      if (row) def = defFromCustomMonster(row);
+    } else {
+      def = MONSTERS[monsterKey];
+    }
     if (!def) return;
     const battle = this.manager.getBattle(this.battleId);
     this.manager.addMonster({

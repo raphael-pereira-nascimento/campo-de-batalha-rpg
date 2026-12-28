@@ -142,7 +142,11 @@ class MockSocket {
 
     if (event === 'addMonster') {
       try {
-        offlineBattle.addMonster(payload.monsterId || payload.monsterPick, payload.modoChefeDinamico);
+        offlineBattle.addMonster(
+          payload.monsterId || payload.monsterPick,
+          payload.modoChefeDinamico,
+          payload.customMonsterId,
+        );
         const state = offlineBattle.getState();
         if (ack) ack({ ok: true, battle: state });
       } catch (e) {
