@@ -15,6 +15,7 @@ import { PODRIDAO_ARMA, criarStatusPodridaoArma } from './podridao.js';
 import { CONTAMINACAO_APLICACOES, criarStatusContaminacao } from './contaminacao.js';
 import { validarRunas } from './runas.js';
 import { ABSORCAO_PCT, FRACAO_SECUNDARIO, capacidadePE } from './vibranium.js';
+import { resolverBonusMelhoria } from './customEquipment.js';
 
 // ============================================================================
 // CÁLCULO DE PREÇO DE EQUIPAMENTO (delega para equipments.js)
@@ -498,18 +499,49 @@ const MELHORIA_BONUS_POR_NIVEL = {
   catalisador: { inteligencia: 1 },
 };
 
-export function calcularCustoMelhoria(nivelAtual = 0) {
-  return Math.round(MELHORIA_CUSTO_BASE * Math.pow(MELHORIA_CUSTO_MULT, nivelAtual));
+function materialPrimarioDeEquip(equip) {
+  const primario = equip?.materiais?.primario;
+  const materialId = typeof primario === 'string'
+    ? primario
+    : primario?.id || equip?.materialPrimario || null;
+  return materialId ? getMaterialById(materialId) : null;
+}
+
+function configMelhoriaCustom(equip) {
+  if (!equip || equip.origem !== 'custom') return null;
+  return resolverBonusMelhoria(equip, materialPrimarioDeEquip(equip));
+}
+
+export function calcularCustoMelhoria(nivelAtual = 0, equip = null) {
+  const cfg = configMelhoriaCustom(equip);
+  const base = Number.isFinite(cfg?.custoBase) ? cfg.custoBase : MELHORIA_CUSTO_BASE;
+  const mult = Number.isFinite(cfg?.custoMult) ? cfg.custoMult : MELHORIA_CUSTO_MULT;
+  return Math.round(base * Math.pow(mult, nivelAtual));
+}
+
+// Equipamentos do catálogo oficial mantêm a regra já aprovada por tipo;
+// equipamentos criados no Registro usam a regra configurável do material
+// primário (com padrão provisório por categoria do material).
+export function bonusMelhoriaPorNivel(equip) {
+  const resolvido = configMelhoriaCustom(equip);
+  return resolvido?.bonus
+    || MELHORIA_BONUS_POR_NIVEL[equip?.tipo]
+    || { forca: 1 };
 }
 
 export function melhorarEquipamento(equip, personagem = null) {
   if (!equip) return { ok: false, motivo: 'Equipamento inválido.' };
 
   const nivelAtual = Number(equip.melhoriaNivel || 0);
+  const cfg = configMelhoriaCustom(equip);
+  const nivelMax = Number.isFinite(cfg?.nivelMax) ? cfg.nivelMax : null;
+  if (nivelMax != null && nivelAtual >= nivelMax) {
+    return { ok: false, motivo: `Este equipamento já atingiu o nível máximo de melhoria (+${nivelMax}) para o material configurado.` };
+  }
   const nivelNovo = nivelAtual + 1;
-  const custo = calcularCustoMelhoria(nivelAtual);
+  const custo = calcularCustoMelhoria(nivelAtual, equip);
 
-  const tipoBonus = MELHORIA_BONUS_POR_NIVEL[equip.tipo] || { forca: 1 };
+  const tipoBonus = bonusMelhoriaPorNivel(equip);
   const atributosAdicionados = {};
   for (const [attr, val] of Object.entries(tipoBonus)) {
     atributosAdicionados[attr] = val;

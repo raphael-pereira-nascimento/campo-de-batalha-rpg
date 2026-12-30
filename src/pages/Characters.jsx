@@ -6,7 +6,7 @@ import { exportarFicha, importarFicha } from '../utils/fichaFile.js';
 import { api, isOffline } from '../api.js';
 import { shareCharacter, resolveSharedCharacter } from '../utils/shareCharacter.js';
 
-export default function Characters({ player, characters, gameData, customClasses = [], onRefresh, onEnterLobby, onOpenRegistry, onOpenMonsterRegistry, onOpenCharacterManager, onOpenCompendium, onOpenRules, onOpenUpdates, onOpenGemForge, onOpenEncantamentos, onOpenMateriais, onOpenEquipamentos, onOpenForge, onOpenMineracao, onOpenToolShop, onOpenEquipmentShop, onOpenMining, onOpenTavern, onOpenTableBattle, onOpenDungeons, onLogout }) {
+export default function Characters({ player, characters, gameData, customClasses = [], onRefresh, onEnterLobby, onOpenRegistry, onOpenMonsterRegistry, onOpenEquipmentRegistry, onOpenCharacterManager, onOpenCompendium, onOpenRules, onOpenUpdates, onOpenGemForge, onOpenEncantamentos, onOpenMateriais, onOpenEquipamentos, onOpenForge, onOpenMineracao, onOpenToolShop, onOpenEquipmentShop, onOpenMining, onOpenTavern, onOpenTableBattle, onOpenDungeons, onLogout }) {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState(null);
   const [importError, setImportError] = useState('');
@@ -88,6 +88,7 @@ export default function Characters({ player, characters, gameData, customClasses
       >
         <button className="primary-link" onClick={onOpenRegistry}>📜 Registro do Mundo</button>
         <button className="primary-link" onClick={onOpenMonsterRegistry}>👹 Criar inimigos e chefes</button>
+        <button className="primary-link" onClick={onOpenEquipmentRegistry}>⚒️ Criar armas, armaduras e equipamentos</button>
         <button className="primary-link" onClick={onOpenCharacterManager}>🗂️ Gerenciar fichas e golpes</button>
         <button className="primary-link" onClick={onOpenGemForge}>🔮 Forja de Gemas</button>
         <button className="primary-link" onClick={onOpenEncantamentos}>✨ Encantamentos</button>

@@ -12,6 +12,7 @@ import './runas.test.js';
 import './combatEffects.test.js';
 import './battle.test.js';
 import './forgeMaterials.test.js';
+import './customEquipmentForge.test.js';
 import './customSkills.test.js';
 import './offlineSkills.test.js';
 import './auditoria.test.js';

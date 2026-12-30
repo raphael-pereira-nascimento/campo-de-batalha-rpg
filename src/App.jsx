@@ -249,6 +249,7 @@ export default function App({ initialView } = {}) {
         onEnterLobby={() => setView('lobby')}
         onOpenRegistry={() => { setRegistryTab('classes'); setView('registry'); }}
         onOpenMonsterRegistry={() => { setRegistryTab('monsters'); setView('registry'); }}
+        onOpenEquipmentRegistry={() => { setRegistryTab('equipment'); setView('registry'); }}
         onOpenCharacterManager={() => setView('characterManager')}
         onOpenCompendium={() => setView('compendium')}
         onOpenRules={() => setView('rules')}

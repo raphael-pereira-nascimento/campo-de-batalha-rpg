@@ -398,12 +398,29 @@ export const EQUIPAMENTOS = {
 export const EQUIPAMENTO_LIST = Object.values(EQUIPAMENTOS);
 export const EQUIPAMENTO_IDS = Object.keys(EQUIPAMENTOS);
 
+// Registro aditivo de equipamentos criados no Registro do Mundo. Não sobrescreve
+// nem remove nenhuma ficha do catálogo oficial: apenas acrescenta definições
+// convertidas por `customEquipmentParaDef`, para que a Forja existente os use.
+const EQUIPAMENTOS_CUSTOM = new Map();
+
+export function registrarEquipamentosCustomizados(lista = []) {
+  EQUIPAMENTOS_CUSTOM.clear();
+  for (const def of lista) {
+    if (def?.id) EQUIPAMENTOS_CUSTOM.set(String(def.id), def);
+  }
+}
+
+export function listarEquipamentosCustomizadosRegistrados() {
+  return [...EQUIPAMENTOS_CUSTOM.values()];
+}
+
 export function getEquipamentoById(id) {
-  return EQUIPAMENTOS[id] || null;
+  return EQUIPAMENTOS_CUSTOM.get(String(id)) || EQUIPAMENTOS[id] || null;
 }
 
 export function getEquipamentosPorTipo(tipo) {
-  return EQUIPAMENTO_LIST.filter(e => e.tipo === tipo);
+  const custom = [...EQUIPAMENTOS_CUSTOM.values()].filter(e => e.tipo === tipo);
+  return [...EQUIPAMENTO_LIST.filter(e => e.tipo === tipo), ...custom];
 }
 
 export function getEquipamentosPorRaridade(raridade) {

@@ -6,6 +6,11 @@ import { STATUS_DEFS, STATUS_KEYS, ELEMENTOS, SPELLS } from '../game/data.js';
 import { VARIANTES_ECLIPSE } from '../game/eclipse.js';
 import { SPELLS_ECLIPSE, MONSTER_EFEITOS_NUMERICOS, MAX_MONSTER_GOLPES } from '../game/monsters.js';
 import { NIVEL_GOLPE_MIN, NIVEL_GOLPE_MAX } from '../game/skillValidation.js';
+import { EQUIP_TIPO, EQUIP_RARITY, ARMA_SUBCATEGORIA } from '../game/equipments.js';
+import { MATERIAL_LIST, MATERIAL_IDS } from '../game/materials.js';
+import {
+  CATEGORIAS_MATERIAL_MELHORIA, regrasMelhoriaParaLista, listaParaRegrasMelhoria,
+} from '../game/customEquipment.js';
 import AlvoSelect from '../components/AlvoSelect.jsx';
 
 // Registro do Mundo: cada jogador cria classes, raças, equipamentos, golpes e
@@ -28,7 +33,12 @@ const EMPTY = {
     is_public: false,
   },
   races: { nome: '', bonus: {}, passiva: '', is_public: false },
-  equipment: { tipo: 'arma', nome: '', dano_base: 6, defesa: 4, bonus: {}, penalidade: {}, maleficio: '', is_public: false },
+  equipment: {
+    tipo: 'arma', subcategoria: 'lâmina', nome: '', raridade: 'comum',
+    peso: 1, slots: 0, preco_base: 0, dano_base: 6, defesa: 4,
+    bonus: {}, penalidade: {}, maleficio: '', descricao: '',
+    regrasMelhoria: [], is_public: false,
+  },
   skills: {
     nome: '', tipo: 'magia', poder: 150, custo: 5, cooldown: 0,
     todos: false, afetaAliados: false, buffTipo: '', duracao: 3,
@@ -48,6 +58,18 @@ function skillParaForm(s = {}) {
     statusTipo: st?.tipo || '',
     statusTurnos: st?.turnos ?? 2,
     statusDano: st?.dano ?? 50,
+  };
+}
+
+// O banco guarda `melhorias_por_material` como objeto; o formulário usa linhas.
+function equipmentParaForm(item = {}) {
+  return {
+    ...EMPTY.equipment,
+    ...item,
+    bonus: { ...(item.bonus || {}) },
+    penalidade: { ...(item.penalidade || {}) },
+    preco_base: item.preco_base ?? item.precoBase ?? 0,
+    regrasMelhoria: regrasMelhoriaParaLista(item.melhorias_por_material || item.melhoriasPorMaterial),
   };
 }
 
@@ -796,22 +818,80 @@ function RaceRegistry({ player, items, scope, searchTerm, onChanged, setError, o
   );
 }
 
+const SUGESTAO_ATRIBUTO_POR_CATEGORIA = {
+  minerio: 'forca',
+  metal: 'resistencia',
+  especial: 'destreza',
+  magico: 'inteligencia',
+};
+
+function sugerirAtributoParaMaterial(chave) {
+  if (!chave) return 'forca';
+  if (SUGESTAO_ATRIBUTO_POR_CATEGORIA[chave]) return SUGESTAO_ATRIBUTO_POR_CATEGORIA[chave];
+  const mat = MATERIAL_LIST.find((m) => m.id === chave);
+  return SUGESTAO_ATRIBUTO_POR_CATEGORIA[mat?.categoria] || 'forca';
+}
+
+function resumoMelhoriasCustom(melhorias = {}) {
+  const linhas = [];
+  const rotuloMaterial = (chave) => {
+    if (chave === 'padrao') return 'padrão';
+    if (CATEGORIAS_MATERIAL_MELHORIA.includes(chave)) return `categoria ${chave}`;
+    return MATERIAL_LIST.find((m) => m.id === chave)?.nome || chave;
+  };
+  for (const [material, bonus] of Object.entries(melhorias || {})) {
+    if (!bonus || typeof bonus !== 'object') continue;
+    const pares = Object.entries(bonus)
+      .filter(([attr]) => ['forca', 'inteligencia', 'resistencia', 'destreza', 'reflexos'].includes(attr))
+      .map(([attr, val]) => `${ATTRIBUTE_NAMES[attr] || attr} +${val}`)
+      .join(', ');
+    const extras = [];
+    if (Number.isFinite(Number(bonus.custoBase))) extras.push(`custo base ${bonus.custoBase}`);
+    if (Number.isFinite(Number(bonus.custoMult))) extras.push(`mult ${bonus.custoMult}`);
+    if (Number.isFinite(Number(bonus.nivelMax))) extras.push(`máx +${bonus.nivelMax}`);
+    const detalhe = [pares, extras.join(', ')].filter(Boolean).join(' | ');
+    if (detalhe) linhas.push(`${rotuloMaterial(material)} → ${detalhe}`);
+  }
+  return linhas.join(' · ');
+}
+
 function EquipmentRegistry({ player, items, scope, searchTerm, onChanged, setError, onCopy }) {
-  const [form, setForm] = useState(EMPTY.equipment);
+  const [form, setForm] = useState(equipmentParaForm());
   const [editingId, setEditingId] = useState(null);
   const readOnly = scope === 'world';
   const setBonus = (k, v) => setForm((f) => ({ ...f, bonus: { ...f.bonus, [k]: Number(v) } }));
   const setPenal = (k, v) => setForm((f) => ({ ...f, penalidade: { ...f.penalidade, [k]: Number(v) } }));
+  const setRegra = (idx, campo, valor) => setForm((f) => ({
+    ...f,
+    regrasMelhoria: f.regrasMelhoria.map((r, i) => (i === idx ? { ...r, [campo]: valor } : r)),
+  }));
 
   const save = async (e) => {
     e.preventDefault();
     if (!form.nome.trim()) return setError('Informe o nome do equipamento.');
     setError('');
     try {
-      const payload = { creatorId: player.id, ...form };
+      const payload = {
+        creatorId: player.id,
+        tipo: form.tipo,
+        subcategoria: form.tipo === 'arma' ? form.subcategoria : null,
+        nome: form.nome.trim(),
+        raridade: form.raridade,
+        peso: Number(form.peso),
+        slots: Number(form.slots),
+        preco_base: Number(form.preco_base),
+        dano_base: Number(form.dano_base),
+        defesa: Number(form.defesa),
+        bonus: form.bonus,
+        penalidade: form.penalidade,
+        maleficio: form.maleficio,
+        descricao: form.descricao,
+        melhorias_por_material: listaParaRegrasMelhoria(form.regrasMelhoria, MATERIAL_IDS),
+        is_public: !!form.is_public,
+      };
       if (editingId) await api.updateCustomEquipment(editingId, payload);
       else await api.createCustomEquipment(payload);
-      setForm(EMPTY.equipment);
+      setForm(equipmentParaForm());
       setEditingId(null);
       onChanged();
     } catch (err) {
@@ -832,17 +912,46 @@ function EquipmentRegistry({ player, items, scope, searchTerm, onChanged, setErr
           <form onSubmit={save} className="stack">
             <div className="form-row">
               <label>Tipo
-                <select value={form.tipo} onChange={(e) => setForm((f) => ({ ...f, tipo: e.target.value }))}>
-                  <option value="arma">Arma</option>
-                  <option value="armadura">Armadura</option>
+                <select value={form.tipo} onChange={(e) => setForm((f) => ({
+                  ...f,
+                  tipo: e.target.value,
+                  subcategoria: e.target.value === 'arma' ? (f.subcategoria || 'lâmina') : null,
+                }))}>
+                  {Object.entries(EQUIP_TIPO).map(([id, info]) => (
+                    <option key={id} value={id}>{info.icone} {info.nome}</option>
+                  ))}
                 </select>
               </label>
               <label>Nome<input value={form.nome} onChange={(e) => setForm((f) => ({ ...f, nome: e.target.value }))} maxLength={40} placeholder="Ex.: Espada de Cinzas" /></label>
-              {form.tipo === 'arma' ? (
-                <label>Dano base<input type="number" min={1} max={30} value={form.dano_base} onChange={(e) => setForm((f) => ({ ...f, dano_base: Number(e.target.value) }))} /></label>
-              ) : (
+            </div>
+            <div className="form-row">
+              {form.tipo === 'arma' && (
+                <>
+                  <label>Subcategoria
+                    <select value={form.subcategoria || 'lâmina'} onChange={(e) => setForm((f) => ({ ...f, subcategoria: e.target.value }))}>
+                      {Object.entries(ARMA_SUBCATEGORIA).map(([id, info]) => (
+                        <option key={id} value={id}>{info.icone} {info.nome}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Dano base<input type="number" min={1} max={30} value={form.dano_base} onChange={(e) => setForm((f) => ({ ...f, dano_base: Number(e.target.value) }))} /></label>
+                </>
+              )}
+              {form.tipo === 'armadura' && (
                 <label>Defesa<input type="number" min={1} max={20} value={form.defesa} onChange={(e) => setForm((f) => ({ ...f, defesa: Number(e.target.value) }))} /></label>
               )}
+              <label>Raridade
+                <select value={form.raridade} onChange={(e) => setForm((f) => ({ ...f, raridade: e.target.value }))}>
+                  {Object.entries(EQUIP_RARITY).map(([id, info]) => (
+                    <option key={id} value={id}>{info.nome}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="form-row">
+              <label>Peso (kg)<input type="number" min={0.1} max={100} step={0.1} value={form.peso} onChange={(e) => setForm((f) => ({ ...f, peso: e.target.value }))} /></label>
+              <label>Slots de gema<input type="number" min={0} max={10} step={1} value={form.slots} onChange={(e) => setForm((f) => ({ ...f, slots: e.target.value }))} /></label>
+              <label>Preço-base (provisório)<input type="number" min={0} max={1000000} step={1} value={form.preco_base} onChange={(e) => setForm((f) => ({ ...f, preco_base: e.target.value }))} /></label>
             </div>
             <div className="attrs mini">
               {ATTRIBUTES.map((k) => (
@@ -854,10 +963,70 @@ function EquipmentRegistry({ player, items, scope, searchTerm, onChanged, setErr
               ))}
             </div>
             <label>Descrição do malefício<input value={form.maleficio} onChange={(e) => setForm((f) => ({ ...f, maleficio: e.target.value }))} maxLength={200} placeholder="Ex.: pesada demais, -1 de reflexos" /></label>
+            <label>Descrição<input value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} maxLength={500} placeholder="Aparência, história ou observações da peça" /></label>
+
+            <div className="stack" style={{ gap: 8 }}>
+              <strong>Melhorias por material (provisório / configurável)</strong>
+              <p className="muted" style={{ margin: 0 }}>
+                Define qual atributo aumenta a cada +1 de melhoria na Forja conforme o material
+                primário usado. Prioridade: material específico &gt; categoria &gt; padrão &gt;
+                padrão provisório (minério → +1 força, metal → +1 resistência, especial →
+                +1 destreza, mágico → +1 inteligência). Para peças criadas aqui, você também
+                pode configurar custo base, multiplicador e nível máximo por material (campos
+                vazios usam a regra atual da Forja). O catálogo oficial não é alterado.
+              </p>
+              {form.regrasMelhoria.map((regra, idx) => (
+                <div className="form-row" key={idx} style={{ alignItems: 'end', gap: 8, flexWrap: 'wrap' }}>
+                  <label>Material ou categoria
+                    <select
+                      value={regra.material}
+                      onChange={(e) => {
+                        const material = e.target.value;
+                        setForm((f) => ({
+                          ...f,
+                          regrasMelhoria: f.regrasMelhoria.map((r, i) => (
+                            i === idx
+                              ? { ...r, material, atributo: sugerirAtributoParaMaterial(material) }
+                              : r
+                          )),
+                        }));
+                      }}
+                    >
+                      <option value="padrao">Padrão (qualquer material)</option>
+                      {CATEGORIAS_MATERIAL_MELHORIA.map((cat) => (
+                        <option key={cat} value={cat}>Categoria: {cat}</option>
+                      ))}
+                      {MATERIAL_LIST.map((m) => (
+                        <option key={m.id} value={m.id}>{m.nome}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Atributo
+                    <select value={regra.atributo} onChange={(e) => setRegra(idx, 'atributo', e.target.value)}>
+                      {ATTRIBUTES.map((attr) => (
+                        <option key={attr} value={attr}>{ATTRIBUTE_NAMES[attr]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Ganho por +1<input type="number" min={1} max={3} step={1} value={regra.valor} onChange={(e) => setRegra(idx, 'valor', Number(e.target.value))} /></label>
+                  <label>Custo base<input type="number" min={1} max={999999} step={1} value={regra.custoBase ?? ''} placeholder="100" onChange={(e) => setRegra(idx, 'custoBase', e.target.value === '' ? undefined : Number(e.target.value))} /></label>
+                  <label>Mult. custo<input type="number" min={1} max={10} step={0.05} value={regra.custoMult ?? ''} placeholder="1.5" onChange={(e) => setRegra(idx, 'custoMult', e.target.value === '' ? undefined : Number(e.target.value))} /></label>
+                  <label>Nível máx.<input type="number" min={1} max={100} step={1} value={regra.nivelMax ?? ''} placeholder="sem limite" onChange={(e) => setRegra(idx, 'nivelMax', e.target.value === '' ? undefined : Number(e.target.value))} /></label>
+                  <button type="button" className="ghost danger" onClick={() => setForm((f) => ({
+                    ...f, regrasMelhoria: f.regrasMelhoria.filter((_, i) => i !== idx),
+                  }))}>Remover</button>
+                </div>
+              ))}
+              <button type="button" className="ghost" onClick={() => setForm((f) => ({
+                ...f,
+                regrasMelhoria: [...f.regrasMelhoria, { material: 'padrao', atributo: 'forca', valor: 1, custoBase: undefined, custoMult: undefined, nivelMax: undefined }],
+              }))}>+ Adicionar regra de melhoria</button>
+            </div>
+
             <PublicToggle form={form} setForm={setForm} />
             <button type="submit">{editingId ? 'Salvar Alterações' : 'Registrar Equipamento'}</button>
             {editingId && (
-              <button type="button" className="ghost" onClick={() => { setEditingId(null); setError(''); setForm(EMPTY.equipment); }}>Cancelar edição</button>
+              <button type="button" className="ghost" onClick={() => { setEditingId(null); setError(''); setForm(equipmentParaForm()); }}>Cancelar edição</button>
             )}
           </form>
         </section>
@@ -869,8 +1038,10 @@ function EquipmentRegistry({ player, items, scope, searchTerm, onChanged, setErr
           {items.map((it) => (
             <div className="registry-card" key={it.id}>
               <div>
-                <strong>{it.tipo === 'arma' ? '⚔️' : '🛡️'} {it.nome}</strong>{' '}
-                <span className="tag">{it.tipo === 'arma' ? `dano ${it.dano_base}` : `def ${it.defesa}`}</span>
+                <strong>{EQUIP_TIPO[it.tipo]?.icone || '⚔️'} {it.nome}</strong>{' '}
+                <span className="tag">{it.tipo === 'arma' ? `dano ${it.dano_base}` : it.tipo === 'armadura' ? `def ${it.defesa}` : EQUIP_TIPO[it.tipo]?.nome}</span>
+                {it.subcategoria && <span className="tag">{ARMA_SUBCATEGORIA[it.subcategoria]?.nome || it.subcategoria}</span>}
+                {it.slots ? <span className="tag">{it.slots} slots</span> : null}
                 {it.is_public && <span className="tag">🌍 público</span>}
                 <span className="tag">por {it.creator_name}</span>
                 <p className="muted">
@@ -878,11 +1049,15 @@ function EquipmentRegistry({ player, items, scope, searchTerm, onChanged, setErr
                     .map((k) => `${ATTRIBUTE_NAMES[k]} ${it.bonus?.[k] > 0 ? '+' : ''}${it.bonus?.[k] || 0}${it.penalidade?.[k] ? ` / -${Math.abs(it.penalidade[k])}` : ''}`)
                     .join(' · ') || 'sem bônus'}
                 </p>
+                {resumoMelhoriasCustom(it.melhorias_por_material || it.melhoriasPorMaterial) && (
+                  <p className="muted">✨ Melhoria por material: {resumoMelhoriasCustom(it.melhorias_por_material || it.melhoriasPorMaterial)}</p>
+                )}
+                {it.descricao && <p className="muted">{it.descricao}</p>}
                 {it.maleficio && <p className="muted">⚠️ {it.maleficio}</p>}
               </div>
               {it.creator_id === player.id && !readOnly && (
                 <div className="registry-actions">
-                  <button className="ghost" onClick={() => { setEditingId(it.id); setForm({ ...EMPTY.equipment, ...it }); }}>Editar</button>
+                  <button className="ghost" onClick={() => { setEditingId(it.id); setForm(equipmentParaForm(it)); }}>Editar</button>
                   <button className="ghost danger" onClick={() => remove(it.id)}>Excluir</button>
                 </div>
               )}

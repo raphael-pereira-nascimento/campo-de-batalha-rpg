@@ -767,7 +767,10 @@ export async function equipItem(characterId, slot, itemId) {
 // O cálculo completo (materiais/composição) acontece no cliente. O servidor
 // valida o formato, limita valores e grava o item com um id único, para não
 // misturar duas peças iguais no inventário.
-const TIPOS_ITEM_CRAFTADO = new Set(['arma', 'arma_fogo', 'armadura', 'acessorio']);
+const TIPOS_ITEM_CRAFTADO = new Set([
+  'arma', 'arma_fogo', 'armadura', 'acessorio',
+  'cajado', 'varinha', 'grimorio', 'orbe', 'catalisador',
+]);
 const CATEGORIAS_ITEM_ARMA = ['perto', 'distancia', 'utilitaria'];
 const ALCANCES_ITEM = ['corpo', 'medio', 'longo'];
 
@@ -936,6 +939,12 @@ export function sanitizarItemCraftado(item, inventario = [], { atualizar = false
   copiarNumero(salvo, 'durabilidadeMax', item, { max: 1e6, inteiro: true });
   copiarNumero(salvo, 'melhoriaNivel', item, { max: 100, inteiro: true });
   copiarNumero(salvo, 'custoMelhoria', item, { max: 1e9 });
+  // Metadados aditivos de equipamentos criados no Registro: preservam as regras
+  // configuráveis de melhoria por material após o craft e a melhoria (+N).
+  if (item.origem === 'custom') salvo.origem = 'custom';
+  if (item.customEquipmentId) salvo.customEquipmentId = textoLimitado(item.customEquipmentId, 80);
+  const melhoriasPorMaterial = objetoLimitado(item.melhoriasPorMaterial, 8000);
+  if (melhoriasPorMaterial) salvo.melhoriasPorMaterial = melhoriasPorMaterial;
 
   if (atualizar && !salvo.id) throw new Error('Item a atualizar sem id.');
   return salvo;

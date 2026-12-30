@@ -1,13 +1,15 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  getMateriaisPorCategoria, getMaterialById,
+  getMateriaisPorCategoria, getMaterialById, MATERIAL_IDS,
 } from '../game/materials.js';
+import { customEquipmentParaDef, resolverBonusMelhoria } from '../game/customEquipment.js';
 import {
   formatarPrecoPorKg, precoKgEmCents, materialTemEfeitos,
 } from '../game/materialRules.js';
 import {
   EQUIPAMENTOS, getEquipamentosPorTipo, getEquipamentoById,
   EQUIP_TIPO, ARMA_SUBCATEGORIA, EQUIP_RARITY,
+  registrarEquipamentosCustomizados,
 } from '../game/equipments.js';
 import {
   craftarEquipamento, calcularAtributosEquipamento, calcularCustoFabricacao,
@@ -15,7 +17,7 @@ import {
   inicializarDurabilidade, calcularDurabilidadeMax, calcularCustoReparoPorPonto,
   calcularCustoReparoCompleto, repararEquipamento, desmontarEquipamento,
   tipoInventarioEquipamento, gemasSlotadasParaSocketedGems,
-  equipamentoTemAcoRunico, validarRunasEquipamento,
+  equipamentoTemAcoRunico, validarRunasEquipamento, bonusMelhoriaPorNivel,
 } from '../game/forge.js';
 import { getGemaById, GEM_LIST } from '../game/gems.js';
 import { RUNAS_ELEMENTOS, efeitoRuna } from '../game/runas.js';
@@ -46,16 +48,12 @@ const SLOT_MAP = {
   acessorio: 'acessorio',
 };
 
-const MELHORIA_BONUS_POR_NIVEL = {
-  arma: { forca: 1 },
-  armadura: { resistencia: 1 },
-  acessorio: { inteligencia: 1 },
-  cajado: { inteligencia: 1 },
-  varinha: { inteligencia: 1 },
-  grimorio: { inteligencia: 1 },
-  orbe: { inteligencia: 1 },
-  catalisador: { inteligencia: 1 },
-};
+// Tipos de equipamento craftáveis que podem aparecer no inventário para
+// melhoria/reparo (inclui os criados no Registro do Mundo).
+const TIPOS_INVENTARIO_FORJA = new Set([
+  'arma', 'arma_fogo', 'armadura', 'acessorio',
+  'cajado', 'varinha', 'grimorio', 'orbe', 'catalisador',
+]);
 
 export default function Forge({ onBack, player, characters, walletCents, onWalletChange, onRefresh }) {
   const [tipoSelecionado, setTipoSelecionado] = useState('arma');
@@ -88,8 +86,28 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
   const [inventarioItens, setInventarioItens] = useState([]);
   const [carregandoInventario, setCarregandoInventario] = useState(false);
 
+  // Equipamentos criados no Registro do Mundo, registrados aditivamente no
+  // catálogo da Forja (sem duplicar o motor de fabricação).
+  const [customEquipments, setCustomEquipments] = useState([]);
+
+  useEffect(() => {
+    let ativo = true;
+    api.listCustomEquipment()
+      .then((d) => {
+        if (!ativo) return;
+        const lista = Array.isArray(d.equipment) ? d.equipment : [];
+        const defs = lista
+          .map((row) => customEquipmentParaDef(row, MATERIAL_IDS))
+          .filter(Boolean);
+        registrarEquipamentosCustomizados(defs);
+        setCustomEquipments(defs);
+      })
+      .catch((e) => console.warn('[forge] equipamentos do Registro:', e.message));
+    return () => { ativo = false; };
+  }, []);
+
   const equipamentosDisponiveis = useMemo(() =>
-    getEquipamentosPorTipo(tipoSelecionado), [tipoSelecionado]);
+    getEquipamentosPorTipo(tipoSelecionado), [tipoSelecionado, customEquipments]);
 
   const materiaisDisponiveis = useMemo(() => {
     // Inclui todas as categorias de dados (minério, metal, especial e mágico).
@@ -141,9 +159,7 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
     setCarregandoInventario(true);
     api.getCharacter(personagemSelecionado)
       .then((d) => {
-        const itens = (d.character?.inventory || []).filter((it) =>
-          it && (it.tipo === 'arma' || it.tipo === 'arma_fogo' || it.tipo === 'armadura' || it.tipo === 'acessorio')
-        );
+        const itens = (d.character?.inventory || []).filter((it) => it && TIPOS_INVENTARIO_FORJA.has(it.tipo));
         setInventarioItens(itens);
       })
       .catch((e) => console.warn('[forge] inventário:', e.message))
@@ -308,6 +324,13 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
         recarga: equipSelecionado.recarga,
         durabilidade: inicializarDurabilidade(equipSelecionado),
         durabilidadeMax: calcularDurabilidadeMax(equipSelecionado.raridade || 'comum'),
+        ...(resultadoCraft.equip.origem === 'custom'
+          ? {
+              origem: 'custom',
+              customEquipmentId: resultadoCraft.equip.customEquipmentId,
+              melhoriasPorMaterial: resultadoCraft.equip.melhoriasPorMaterial || {},
+            }
+          : {}),
       };
 
       const res = await api.craftItem(personagemSelecionado, itemParaInventario);
@@ -388,13 +411,29 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
   const calcularPreviewMelhoria = useCallback((item) => {
     if (!item) return null;
     const nivelAtual = Number(item.melhoriaNivel || 0);
-    const custo = calcularCustoMelhoria(nivelAtual);
-    const tipoBonus = MELHORIA_BONUS_POR_NIVEL[item.tipo] || { forca: 1 };
+    const custo = calcularCustoMelhoria(nivelAtual, item);
+    const tipoBonus = bonusMelhoriaPorNivel(item);
     const atributosAdicionados = {};
     for (const [attr, val] of Object.entries(tipoBonus)) {
       atributosAdicionados[attr] = val;
     }
-    return { custo, nivelNovo: nivelAtual + 1, atributosAdicionados };
+    const matPrimario = item.materiais?.primario;
+    const materialId = typeof matPrimario === 'string' ? matPrimario : matPrimario?.id || null;
+    const material = materialId ? getMaterialById(materialId) : null;
+    const cfg = item.origem === 'custom' ? resolverBonusMelhoria(item, material) : null;
+    const nivelMax = Number.isFinite(cfg?.nivelMax) ? cfg.nivelMax : null;
+    const bloqueado = nivelMax != null && nivelAtual >= nivelMax;
+    return {
+      custo,
+      nivelAtual,
+      nivelNovo: nivelAtual + 1,
+      nivelMax,
+      bloqueado,
+      atributosAdicionados,
+      origemBonus: item.origem === 'custom'
+        ? `material ${material?.nome || 'sem material'} (configurável)`
+        : 'regra padrão por tipo',
+    };
   }, []);
 
   const handleMelhorarEquipamento = async () => {
@@ -444,7 +483,7 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
       api.getCharacter(personagemSelecionado)
         .then((d) => {
           const itens = (d.character?.inventory || []).filter((it) =>
-            it && (it.tipo === 'arma' || it.tipo === 'arma_fogo' || it.tipo === 'armadura' || it.tipo === 'acessorio')
+            it && TIPOS_INVENTARIO_FORJA.has(it.tipo)
           );
           setInventarioItens(itens);
         });
@@ -510,7 +549,7 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
       api.getCharacter(personagemSelecionado)
         .then((d) => {
           const itens = (d.character?.inventory || []).filter((it) =>
-            it && (it.tipo === 'arma' || it.tipo === 'arma_fogo' || it.tipo === 'armadura' || it.tipo === 'acessorio')
+            it && TIPOS_INVENTARIO_FORJA.has(it.tipo)
           );
           setInventarioItens(itens);
         });
@@ -588,7 +627,11 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
                       width: '100%', textAlign: 'left',
                     }}
                   >
-                    <span>{eq.nome} <span style={{ color: rarityCor, fontSize: '0.8em' }}>{EQUIP_RARITY[eq.raridade]?.nome}</span></span>
+                    <span>
+                      {eq.nome}{' '}
+                      <span style={{ color: rarityCor, fontSize: '0.8em' }}>{EQUIP_RARITY[eq.raridade]?.nome}</span>
+                      {eq.origem === 'custom' && <span style={{ color: '#ffd166', fontSize: '0.75em' }}> ✨ Criado</span>}
+                    </span>
                     <span style={{ fontSize: '0.8em', color: '#888' }}>{eq.peso} kg</span>
                   </button>
                 );
@@ -745,7 +788,12 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
                     <div style={{ fontSize: '0.9em', color: EQUIP_RARITY[equipSelecionado.raridade]?.cor || '#fff' }}>
                       {EQUIP_RARITY[equipSelecionado.raridade]?.nome}
                     </div>
-                    <div style={{ fontSize: '0.85em', color: '#888' }}>{equipSelecionado.peso} kg • {equipSelecionado.slots} slots de gema</div>
+                    <div style={{ fontSize: '0.85em', color: '#888' }}>
+                      {equipSelecionado.peso} kg • {equipSelecionado.slots} slots de gema
+                      {equipSelecionado.origem === 'custom' && (
+                        <span style={{ color: '#ffd166' }}> • ✨ Criado no Registro</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -998,17 +1046,23 @@ export default function Forge({ onBack, player, characters, walletCents, onWalle
                         Bônus: {Object.entries(melhoriaPreview.atributosAdicionados)
                           .map(([attr, val]) => `${attr} ${val > 0 ? '+' : ''}${val}`)
                           .join(', ')}
+                        <span style={{ color: '#888' }}> ({melhoriaPreview.origemBonus})</span>
                       </div>
+                      {melhoriaPreview.nivelMax != null && (
+                        <div style={{ fontSize: '0.8em', color: melhoriaPreview.bloqueado ? '#ff8a8a' : '#888', marginTop: 6 }}>
+                          Limite configurado: +{melhoriaPreview.nivelMax} {melhoriaPreview.bloqueado ? '(atingido)' : ''}
+                        </div>
+                      )}
                       <button
                         onClick={handleMelhorarEquipamento}
-                        disabled={walletCents < melhoriaPreview.custo}
+                        disabled={walletCents < melhoriaPreview.custo || melhoriaPreview.bloqueado}
                         style={{
                           width: '100%', padding: '10px', border: 'none', borderRadius: 6,
-                          background: (walletCents >= melhoriaPreview.custo) ? '#7c5cff' : '#444',
-                          color: '#fff', fontWeight: 'bold', cursor: (walletCents >= melhoriaPreview.custo) ? 'pointer' : 'not-allowed',
+                          background: (walletCents >= melhoriaPreview.custo && !melhoriaPreview.bloqueado) ? '#7c5cff' : '#444',
+                          color: '#fff', fontWeight: 'bold', cursor: (walletCents >= melhoriaPreview.custo && !melhoriaPreview.bloqueado) ? 'pointer' : 'not-allowed',
                         }}
                       >
-                        ✨ Melhorar (+{melhoriaPreview.nivelNovo}) ({melhoriaPreview.custo} bronze)
+                        {melhoriaPreview.bloqueado ? `Limite +${melhoriaPreview.nivelMax} atingido` : `✨ Melhorar (+${melhoriaPreview.nivelNovo}) (${melhoriaPreview.custo} bronze)`}
                       </button>
                     </div>
                   )}

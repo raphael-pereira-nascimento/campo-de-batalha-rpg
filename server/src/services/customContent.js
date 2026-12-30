@@ -2,6 +2,11 @@ import { query } from '../db/index.js';
 import { CLASSES, ATTRIBUTE_KEYS, SPELLS, STATUS_KEYS } from '../game/data.js';
 import { SPELLS_ECLIPSE, MONSTER_EFEITOS_NUMERICOS, MAX_MONSTER_GOLPES } from '../game/monsters.js';
 import { VARIANTES_ECLIPSE } from '../game/eclipse.js';
+import {
+  TIPOS_PERSONALIZAVEIS, SUBCATEGORIAS_ARMA, RARIDADES_EQUIPAMENTO,
+  normalizarRegrasMelhoria,
+} from '../game/customEquipment.js';
+import { MATERIAL_IDS } from '../../../src/game/materials.js';
 import { clamp } from '../utils.js';
 import { validateCustomSkill, decorateCustomSkill } from './skillValidation.js';
 
@@ -388,12 +393,22 @@ export function decorateRace(row) {
   };
 }
 
-// ---------- Equipamentos customizados (armas e armaduras) ----------
+// ---------- Equipamentos customizados (Registro do Mundo → Forja) ----------
+// Reaproveita a tabela `custom_equipment`; os campos aditivos da Forja vêm da
+// migração 0017. As regras de composição dos materiais continuam sendo as mesmas
+// da Forja oficial; apenas as melhorias por material são configuráveis aqui.
 
 export function validateCustomEquipment(input) {
   const nome = String(input.nome || '').trim();
   if (!nome) throw new Error('Informe o nome do equipamento.');
-  const tipo = input.tipo === 'armadura' ? 'armadura' : 'arma';
+  if (input.tipo != null && !TIPOS_PERSONALIZAVEIS.includes(input.tipo)) {
+    throw new Error('Tipo de equipamento inválido.');
+  }
+  const tipo = input.tipo || 'arma';
+  const subcategoria = tipo === 'arma'
+    ? (SUBCATEGORIAS_ARMA.includes(input.subcategoria) ? input.subcategoria : 'lâmina')
+    : null;
+  const raridade = RARIDADES_EQUIPAMENTO.includes(input.raridade) ? input.raridade : 'comum';
   const bonus = {};
   const penalidade = {};
   for (const key of ATTRIBUTE_KEYS) {
@@ -405,11 +420,24 @@ export function validateCustomEquipment(input) {
   return {
     nome: nome.slice(0, 40),
     tipo,
+    subcategoria,
+    raridade,
+    peso: Number.isFinite(Number(input.peso)) ? clamp(Number(input.peso), 0.1, 100) : 1,
+    slots: Number.isFinite(Number(input.slots)) ? Math.round(clamp(Number(input.slots), 0, 10)) : 0,
+    preco_base: Number.isFinite(Number(input.preco_base ?? input.precoBase))
+      ? Math.round(clamp(Number(input.preco_base ?? input.precoBase), 0, 1e6))
+      : 0,
     dano_base: tipo === 'arma' ? clamp(Number(input.dano_base), 1, 30) : 0,
     defesa: tipo === 'armadura' ? clamp(Number(input.defesa), 1, 20) : 0,
     bonus,
     penalidade,
     maleficio: String(input.maleficio || '').trim().slice(0, 200),
+    descricao: String(input.descricao || '').trim().slice(0, 500),
+    // Regras provisórias/configuráveis de melhoria por material (id, categoria ou 'padrao').
+    melhorias_por_material: normalizarRegrasMelhoria(
+      input.melhorias_por_material ?? input.melhoriasPorMaterial,
+      MATERIAL_IDS,
+    ),
     is_public: !!input.is_public,
   };
 }
@@ -417,17 +445,26 @@ export function validateCustomEquipment(input) {
 export async function createCustomEquipment(creatorId, input) {
   const data = validateCustomEquipment(input);
   const { rows } = await query(
-    `INSERT INTO custom_equipment (creator_id, nome, tipo, dano_base, defesa, bonus, penalidade, maleficio, is_public)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    `INSERT INTO custom_equipment
+      (creator_id, nome, tipo, subcategoria, raridade, peso, slots, preco_base,
+       dano_base, defesa, bonus, penalidade, maleficio, descricao, melhorias_por_material, is_public)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
     [
       creatorId,
       data.nome,
       data.tipo,
+      data.subcategoria,
+      data.raridade,
+      data.peso,
+      data.slots,
+      data.preco_base,
       data.dano_base,
       data.defesa,
       JSON.stringify(data.bonus),
       JSON.stringify(data.penalidade),
       data.maleficio,
+      data.descricao,
+      JSON.stringify(data.melhorias_por_material),
       data.is_public,
     ],
   );
@@ -459,16 +496,25 @@ export async function updateCustomEquipment(id, creatorId, input) {
   const data = validateCustomEquipment(input);
   const { rows } = await query(
     `UPDATE custom_equipment
-     SET nome = $1, tipo = $2, dano_base = $3, defesa = $4, bonus = $5, penalidade = $6, maleficio = $7, is_public = $8
-     WHERE id = $9 RETURNING *`,
+     SET nome = $1, tipo = $2, subcategoria = $3, raridade = $4, peso = $5, slots = $6,
+         preco_base = $7, dano_base = $8, defesa = $9, bonus = $10, penalidade = $11,
+         maleficio = $12, descricao = $13, melhorias_por_material = $14, is_public = $15
+     WHERE id = $16 RETURNING *`,
     [
       data.nome,
       data.tipo,
+      data.subcategoria,
+      data.raridade,
+      data.peso,
+      data.slots,
+      data.preco_base,
       data.dano_base,
       data.defesa,
       JSON.stringify(data.bonus),
       JSON.stringify(data.penalidade),
       data.maleficio,
+      data.descricao,
+      JSON.stringify(data.melhorias_por_material),
       data.is_public,
       id,
     ],
@@ -488,6 +534,7 @@ export function decorateEquipment(row) {
     ...row,
     bonus: parseJson(row.bonus, {}),
     penalidade: parseJson(row.penalidade, {}),
+    melhorias_por_material: parseJson(row.melhorias_por_material, {}),
   };
 }
 
