@@ -295,6 +295,18 @@ export const ARMA_CATEGORIA_INFO = {
   utilitaria: { nome: 'Utilitária', icon: '🧰' },
 };
 
+// Slots próprios para equipamentos mágicos criados no Registro do Mundo.
+// Aditivo: não altera o arsenal de 3 armas nem os slots armadura/acessório.
+export const EQUIPAMENTOS_MAGICOS_SLOTS = ['cajado', 'varinha', 'grimorio', 'orbe', 'catalisador'];
+
+export const EQUIPAMENTO_MAGICO_INFO = {
+  cajado: { nome: 'Cajado', icon: '🔮' },
+  varinha: { nome: 'Varinha', icon: '✨' },
+  grimorio: { nome: 'Grimório', icon: '📖' },
+  orbe: { nome: 'Orbe', icon: '🔮' },
+  catalisador: { nome: 'Catalisador', icon: '⚗️' },
+};
+
 /**
  * Lista as armas equipadas, sem duplicar a arma legada `equipment.arma`.
  * Cada entrada: { slot, arma }. A arma legada é tratada como 'perto'.

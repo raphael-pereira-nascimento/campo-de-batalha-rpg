@@ -15,6 +15,8 @@ import {
   recuperarCorrupcao,
   calcularEstadoCorrupcao,
 } from './game/corrupcao.js';
+import { EQUIPAMENTOS_MAGICOS_SLOTS } from './game/sistema.js';
+import { consumivelParaInventario } from './game/customConsumables.js';
 import { DUNGEONS } from './game/dungeons.js';
 import { golpesDisponiveis } from './game/skillValidation.js';
 import {
@@ -540,10 +542,12 @@ export const api = {
       const chars = getOfflineCharacters();
       const c = chars.find((ch) => ch.id === id);
       if (c) {
-        // Arsenal: uma arma por categoria (perto/distancia/utilitaria) + armadura + acessório.
+        // Arsenal: uma arma por categoria (perto/distancia/utilitaria) + armadura
+        // + acessório + slots próprios dos equipamentos mágicos.
         const SLOT_ARMA = { arma_perto: 'perto', arma_distancia: 'distancia', arma_utilitaria: 'utilitaria' };
         const categoria = SLOT_ARMA[slot] || (slot === 'arma' ? 'perto' : null);
         const isAcessorio = slot === 'acessorio';
+        const tipoMagico = EQUIPAMENTOS_MAGICOS_SLOTS.includes(slot) ? slot : null;
         c.equipment = c.equipment || {};
         c.inventory = Array.isArray(c.inventory) ? [...c.inventory] : [];
         let item = null;
@@ -557,11 +561,13 @@ export const api = {
             const invItem = c.inventory[idx];
             const categoriaItem = invItem.categoria
               || (invItem.alcance === 'corpo' ? 'perto' : 'distancia');
-            const tipoOk = categoria
-              ? (invItem.tipo === 'arma' || invItem.tipo === 'arma_fogo') && categoriaItem === categoria
-              : isAcessorio
-                ? invItem.tipo === 'acessorio'
-                : invItem.tipo === 'armadura';
+            const tipoOk = tipoMagico
+              ? invItem.tipo === tipoMagico
+              : categoria
+                ? (invItem.tipo === 'arma' || invItem.tipo === 'arma_fogo') && categoriaItem === categoria
+                : isAcessorio
+                  ? invItem.tipo === 'acessorio'
+                  : invItem.tipo === 'armadura';
             if (!tipoOk) return Promise.reject(new Error('Este item não pode ser equipado neste slot.'));
             item = JSON.parse(JSON.stringify(invItem));
             itemFromInventoryIndex = idx;
@@ -573,6 +579,18 @@ export const api = {
             const def = EQUIPMENT.canoes?.[itemId] || EQUIPMENT.armas[itemId];
             const catDef = def && (def.categoria || (def.alcance === 'corpo' ? 'perto' : 'distancia'));
             if (def && catDef === categoria) item = { id: itemId, ...def };
+          } else if (tipoMagico) {
+            const def = listOfflineCustom('equipment').find(
+              (e) => e.id === itemId && e.tipo === tipoMagico,
+            );
+            item = def
+              ? {
+                  id: def.id, nome: def.nome, tipo: tipoMagico,
+                  defesa: def.defesa || 0, bonus: def.bonus || {},
+                  penalidade: def.penalidade || {}, maleficio: def.maleficio || '',
+                  socketSlots: def.socket_slots ?? def.socketSlots ?? 0,
+                }
+              : null;
           } else if (isAcessorio) {
             const def = EQUIPMENT.acessorios?.[itemId];
             item = def ? { id: itemId, ...def } : null;
@@ -583,11 +601,13 @@ export const api = {
         }
         // Trocar de equipamento devolve as gemas encaixadas ao inventário.
         // Reequipar o mesmo item preserva as gemas.
-        const oldItem = categoria
-          ? c.equipment.armas?.[categoria] || (categoria === 'perto' ? c.equipment.arma : null)
-          : isAcessorio
-            ? c.equipment.acessorio
-            : c.equipment.armadura;
+        const oldItem = tipoMagico
+          ? c.equipment[tipoMagico]
+          : categoria
+            ? c.equipment.armas?.[categoria] || (categoria === 'perto' ? c.equipment.arma : null)
+            : isAcessorio
+              ? c.equipment.acessorio
+              : c.equipment.armadura;
         if (oldItem && item && oldItem.id === item.id) {
           item = {
             ...item,
@@ -616,6 +636,8 @@ export const api = {
           const primaria = armas.perto || armas.distancia || armas.utilitaria;
           c.equipment.armas = armas;
           c.equipment.arma = primaria ? { ...primaria } : null;
+        } else if (tipoMagico) {
+          c.equipment[tipoMagico] = item;
         } else if (isAcessorio) {
           c.equipment.acessorio = item;
         } else {
@@ -889,6 +911,60 @@ export const api = {
       return Promise.resolve({ ok: true });
     }
     return auth(`/api/custom-equipment/${id}`, { method: 'DELETE' });
+  },
+  listCustomConsumables: (opts) => {
+    if (isOffline()) {
+      const player = getOfflinePlayer();
+      let lista = listOfflineCustom('consumable');
+      if (opts?.mine) lista = lista.filter((r) => r.creator_id === player?.id);
+      return Promise.resolve({ ok: true, consumables: lista });
+    }
+    return auth('/api/custom-consumable' + (opts?.mine ? '?mine=1' : ''));
+  },
+  createCustomConsumable: (payload) => {
+    if (isOffline()) {
+      const item = saveOfflineCustom('consumable', payload, getOfflinePlayer());
+      return Promise.resolve({ ok: true, consumivel: item });
+    }
+    return auth('/api/custom-consumable', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  updateCustomConsumable: (id, payload) => {
+    if (isOffline()) {
+      const item = saveOfflineCustom('consumable', { ...payload, id }, getOfflinePlayer());
+      return Promise.resolve({ ok: true, consumivel: item });
+    }
+    return auth(`/api/custom-consumable/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  deleteCustomConsumable: (id) => {
+    if (isOffline()) {
+      removeOfflineCustom('consumable', id);
+      return Promise.resolve({ ok: true });
+    }
+    return auth(`/api/custom-consumable/${id}`, { method: 'DELETE' });
+  },
+  craftConsumable: (characterId, receitaId) => {
+    if (isOffline()) {
+      const receita = listOfflineCustom('consumable').find(
+        (r) => r.id === receitaId && (r.is_public || r.creator_id === getOfflinePlayer()?.id),
+      );
+      if (!receita) return Promise.reject(new Error('Receita não encontrada.'));
+      const custo = Number(receita.custo || 0);
+      const carteira = getOfflineWallet();
+      if (carteira < custo) return Promise.reject(new Error('Ouro insuficiente.'));
+      if (custo > 0) addOfflineCoins(-custo);
+      const chars = getOfflineCharacters();
+      const c = chars.find((ch) => ch.id === characterId);
+      if (!c) return Promise.reject(new Error('Personagem não encontrado.'));
+      c.inventory = Array.isArray(c.inventory) ? c.inventory : [];
+      const item = consumivelParaInventario(receita, `consumivel_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+      c.inventory.push(item);
+      localStorage.setItem('cbr_offline_chars', JSON.stringify(chars));
+      return Promise.resolve({ ok: true, item, walletCents: carteira - custo });
+    }
+    return auth('/api/consumables/craft', {
+      method: 'POST',
+      body: JSON.stringify({ characterId, receitaId }),
+    });
   },
   listCustomSkills: (opts) => {
     if (isOffline()) {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, isOffline } from '../api.js';
 import { formatCoins } from '../game/tools.js';
 import { STATUS_DEFS, TAVERN_CATEGORIES } from '../game/data.js';
+import { CONSUMIVEL_TIPO_INFO, efeitosConsumivelDescricao } from '../game/customConsumables.js';
 
 const EFEITO_CHIP = {
   cura: '❤️',
@@ -119,6 +120,8 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
   const [busy, setBusy] = useState(false);
   const [filtro, setFiltro] = useState('tudo');
   const [busca, setBusca] = useState('');
+  const [modo, setModo] = useState('cardapio'); // 'cardapio' | 'criar'
+  const [receitas, setReceitas] = useState([]);
   const [producao, setProducao] = useState(null);
   const [tentativaSom, setTentativaSom] = useState(0);
   // Preferência da tela de preparo: vídeo ou carregamento com música de fundo.
@@ -153,6 +156,9 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
       setCarteira(cents);
       if (onWalletChange) onWalletChange(cents);
     }).catch(() => {});
+    api.listCustomConsumables().then((d) => {
+      if (alive) setReceitas(d?.consumables || []);
+    }).catch(() => alive && setReceitas([]));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -258,6 +264,33 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
     }
   };
 
+  const preparar = async (receita) => {
+    if (!charId) {
+      alerta('❌ Escolha um personagem para guardar o item.', 'erro');
+      return;
+    }
+    const custo = Number(receita.custo || 0);
+    if (carteira < custo) {
+      alerta(`❌ Faltam ${formatCoins(custo - carteira)} para preparar ${receita.nome}.`, 'erro');
+      return;
+    }
+    setBusy(true);
+    try {
+      const d = await api.craftConsumable(charId, receita.id);
+      const nova = Number.isFinite(Number(d?.walletCents))
+        ? Number(d.walletCents)
+        : Math.max(0, carteira - custo);
+      setCarteira(nova);
+      if (onWalletChange) onWalletChange(nova);
+      if (onRefresh) await onRefresh();
+      alerta(`✅ ${receita.emoji || '🧪'} ${receita.nome} preparado e guardado na mochila!`, 'sucesso');
+    } catch (e) {
+      alerta(`❌ ${e.message}`, 'erro');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cardBebida = (b, destacada = false) => {
     const semMoedas = carteira < b.preco;
     const semChar = !charId;
@@ -346,6 +379,15 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
           </div>
         </div>
 
+        <div className="registry-tabs" style={{ marginBottom: 12 }}>
+          <button className={modo === 'cardapio' ? 'active' : ''} onClick={() => setModo('cardapio')}>
+            🍺 Cardápio da Taverna
+          </button>
+          <button className={modo === 'criar' ? 'active' : ''} onClick={() => setModo('criar')}>
+            🧪 Criar &amp; Preparar ({receitas.length})
+          </button>
+        </div>
+
         <div className="tavern-head">
           <label>
             <span className="muted small">Guardar em:</span>
@@ -362,6 +404,8 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
           </p>
         </div>
 
+        {modo === 'cardapio' && (
+          <>
         <div className="tavern-filters">
           <div className="tavern-search">
             <span className="tavern-search-icon" aria-hidden="true">🔎</span>
@@ -449,6 +493,66 @@ export default function Tavern({ player, characters = [], onBack, onRefresh, onW
           {' '}Comida regenera e sustenta — mas não embriaga.
           {' '}🍊 Os sucos de laranja são itens de teste gratuitos: curam em % da máxima, não acumulam buffs entre si e duram turnos de combate. Ao comprar, acompanhe a preparação com música na tela de produção.
         </p>
+          </>
+        )}
+
+        {modo === 'criar' && (
+          <section className="tavern-section">
+            <div className="tavern-section-head">
+              <h2>🧪 Cozinha &amp; Alquimia — crie sem comprar tudo</h2>
+              <p className="muted small">
+                Prepare comidas, bebidas e poções mágicas cadastradas por você ou por outros jogadores
+                no <strong>Registro do Mundo → Comidas, bebidas e poções</strong>. Os itens preparados vão
+                para a mochila do personagem e usam os mesmos efeitos do cardápio em batalha.
+                Custos e efeitos são <strong>provisórios e configuráveis</strong> por quem cria a receita.
+              </p>
+            </div>
+            {receitas.length === 0 ? (
+              <div className="tavern-empty">
+                <p className="muted">Nenhuma receita criada ainda. Cadastre a primeira no Registro do Mundo.</p>
+              </div>
+            ) : (
+              <div className="tavern-grid">
+                {receitas.map((r) => {
+                  const custo = Number(r.custo || 0);
+                  const efeitos = efeitosConsumivelDescricao(r.efeitos);
+                  return (
+                    <div className="tavern-card" key={r.id}>
+                      <div className="tavern-card-head">
+                        <span className="tavern-card-icon tavern-card-img-placeholder" title="Imagem / espaço reservado">
+                          {r.emoji || CONSUMIVEL_TIPO_INFO[r.tipo]?.icon || '🧪'}
+                        </span>
+                        <strong>{r.nome}</strong>
+                        <span className="tavern-kind">
+                          {CONSUMIVEL_TIPO_INFO[r.tipo]?.icon || '🧪'} {CONSUMIVEL_TIPO_INFO[r.tipo]?.nome || r.tipo}
+                        </span>
+                      </div>
+                      <p className="tavern-card-desc">
+                        {r.descricao || `Receita de ${r.creator_name || 'Jogador'}${r.is_public ? ' · 🌍 público' : ''}`}
+                      </p>
+                      {efeitos.length > 0 && (
+                        <div className="tavern-card-tags">
+                          {efeitos.map((txt, i) => <span className="tavern-tag" key={i}>• {txt}</span>)}
+                        </div>
+                      )}
+                      <div className="tavern-card-footer">
+                        <span className="tavern-price">{custo === 0 ? 'Grátis' : formatCoins(custo)}</span>
+                        <button
+                          className="tavern-buy"
+                          disabled={!charId || carteira < custo || busy}
+                          title={!charId ? 'Escolha um personagem' : carteira < custo ? 'Ouro insuficiente' : 'Preparar e guardar na mochila'}
+                          onClick={() => preparar(r)}
+                        >
+                          {busy ? 'Preparando…' : '⚗️ Preparar'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {producao && (

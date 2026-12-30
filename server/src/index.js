@@ -5,6 +5,7 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { setupSockets } from './sockets.js';
 import { testConnection, initDb, isLocalDb, closeDb } from './db/index.js';
 import { requireAuth, optionalAuth } from './middleware/auth.js';
@@ -85,7 +86,13 @@ import {
   listCustomSkills,
   updateCustomSkill,
   deleteCustomSkill,
+  createCustomConsumable,
+  listCustomConsumables,
+  updateCustomConsumable,
+  deleteCustomConsumable,
+  getCustomConsumable,
 } from './services/customContent.js';
+import { consumivelParaInventario } from './game/customConsumables.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Carrega .env do diretório atual (raiz ou server/) e também server/.env.
@@ -388,6 +395,46 @@ app.post('/api/tavern/buy', requireAuth, async (req, res) => {
       }
     }
     res.json({ ok: true, item });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Preparar um consumível criado no Registro do Mundo (público ou próprio),
+// usando o mesmo fluxo de carteira + inventário da Taverna, sem criar outro sistema.
+app.post('/api/consumables/craft', requireAuth, async (req, res) => {
+  try {
+    const { characterId, receitaId } = req.body || {};
+    if (!characterId || !receitaId) throw new Error('Informe o personagem e a receita.');
+    const receita = await getCustomConsumable(receitaId);
+    if (!receita) throw new Error('Receita não encontrada.');
+    if (!receita.is_public && receita.creator_id !== req.player.id) {
+      throw new Error('Esta receita não está disponível.');
+    }
+
+    const { rows: charRows } = await query(
+      'SELECT id, inventory FROM characters WHERE id = $1 AND player_id = $2 FOR UPDATE',
+      [characterId, req.player.id],
+    );
+    if (!charRows.length) throw new Error('Personagem não encontrado.');
+    const { rows: walletRows } = await query(
+      'SELECT wallet_cents FROM players WHERE id = $1 FOR UPDATE',
+      [req.player.id],
+    );
+    const carteira = Number(walletRows[0]?.wallet_cents || 0);
+    const custo = Number(receita.custo || 0);
+    if (carteira < custo) throw new Error('Ouro insuficiente.');
+
+    const inventory = typeof charRows[0].inventory === 'string'
+      ? JSON.parse(charRows[0].inventory)
+      : (charRows[0].inventory || []);
+    const item = consumivelParaInventario(receita, `consumivel_${randomUUID()}`);
+    inventory.push(item);
+    if (custo > 0) {
+      await query('UPDATE players SET wallet_cents = wallet_cents - $1 WHERE id = $2', [custo, req.player.id]);
+    }
+    await query('UPDATE characters SET inventory = $1 WHERE id = $2', [JSON.stringify(inventory), characterId]);
+    res.json({ ok: true, item, walletCents: carteira - custo });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -940,6 +987,10 @@ const registryViews = {
   skills: {
     list: listCustomSkills, key: 'skills',
     create: createCustomSkill, update: updateCustomSkill, remove: deleteCustomSkill, singular: 'skill',
+  },
+  consumable: {
+    list: listCustomConsumables, key: 'consumables',
+    create: createCustomConsumable, update: updateCustomConsumable, remove: deleteCustomConsumable, singular: 'consumivel',
   },
 };
 

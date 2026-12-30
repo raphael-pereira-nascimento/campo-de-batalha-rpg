@@ -23,6 +23,7 @@ import {
   categoriaDeArma,
   ARMAS_SLOTS,
   ARMA_CATEGORIA_INFO,
+  EQUIPAMENTOS_MAGICOS_SLOTS,
 } from './sistema.js';
 
 export {
@@ -919,7 +920,8 @@ export function applyRaceBonus(raceId, attributes) {
 // Lista os itens equipados que podem receber gemas, já com a categoria usada
 // pelas definições das gemas (arma/armadura/acessorio). As armas vivem em
 // `equipment.armas`; `armasDeEquipamento` também cobre a arma legada
-// `equipment.arma` sem duplicar.
+// `equipment.arma` sem duplicar. Equipamentos mágicos têm slots próprios e
+// usam a categoria de gemas 'acessorio' (categorias de gemas inalteradas).
 export function itensComGemas(equipment = {}) {
   const itens = [];
   for (const { arma } of armasDeEquipamento(equipment)) {
@@ -927,6 +929,9 @@ export function itensComGemas(equipment = {}) {
   }
   if (equipment.armadura) itens.push({ categoria: 'armadura', item: equipment.armadura });
   if (equipment.acessorio) itens.push({ categoria: 'acessorio', item: equipment.acessorio });
+  for (const slot of EQUIPAMENTOS_MAGICOS_SLOTS) {
+    if (equipment[slot]) itens.push({ categoria: 'acessorio', item: equipment[slot] });
+  }
   return itens;
 }
 
@@ -959,8 +964,7 @@ export function gemsAttrs(equipment = {}, gems = GEMS) {
 // teria efeito nenhum em combate. Bônus não entram aqui: apenas malefícios.
 export function penalidadesEquipamento(equipment = {}) {
   const acc = {};
-  const itens = armasDeEquipamento(equipment).map((e) => e.arma)
-    .concat([equipment.armadura, equipment.acessorio]).filter(Boolean);
+  const itens = itensComGemas(equipment).map(({ item }) => item);
   for (const item of itens) {
     if (!item.penalidade) continue;
     for (const [k, v] of Object.entries(item.penalidade)) {
@@ -985,8 +989,7 @@ export function attributeBreakdown(attributes, equipment = {}, races = null, cla
 
   // Equipamento: armas equipadas (até 3) + armadura + acessório somam bônus/malefícios.
   // A arma legada equipment.arma entra via armasDeEquipamento sem duplicar.
-  for (const item of armasDeEquipamento(equipment).map((e) => e.arma)
-    .concat([equipment.armadura, equipment.acessorio]).filter(Boolean)) {
+  for (const item of itensComGemas(equipment).map(({ item }) => item)) {
     // Itens craftados guardam em `atributosFinais` o bônus-base já somado aos
     // efeitos dos materiais. Quando presente, ele substitui `bonus` para não
     // contar o mesmo bônus duas vezes.

@@ -11,6 +11,9 @@ import { MATERIAL_LIST, MATERIAL_IDS } from '../game/materials.js';
 import {
   CATEGORIAS_MATERIAL_MELHORIA, regrasMelhoriaParaLista, listaParaRegrasMelhoria,
 } from '../game/customEquipment.js';
+import {
+  TIPOS_CONSUMIVEL, CONSUMIVEL_TIPO_INFO, efeitosConsumivelDescricao,
+} from '../game/customConsumables.js';
 import AlvoSelect from '../components/AlvoSelect.jsx';
 
 // Registro do Mundo: cada jogador cria classes, raças, equipamentos, golpes e
@@ -46,6 +49,11 @@ const EMPTY = {
     statusTipo: '', statusTurnos: 2, statusDano: 50, descricao: '', is_public: false,
     elemento: 'fisico', nivel: NIVEL_GOLPE_MIN, desbloqueado: true,
   },
+  consumable: {
+    nome: '', tipo: 'pocao', emoji: '🧪', descricao: '', custo: 0,
+    efeitos: { cura: 0, mana: 0, buffFisico: 0, buffMagico: 0, buffTurns: 3, status: null, removeStatus: [], drunk: false, drunkTurns: 3 },
+    is_public: false,
+  },
 };
 
 // O banco guarda `status` como objeto; o formulário usa campos separados.
@@ -70,6 +78,23 @@ function equipmentParaForm(item = {}) {
     penalidade: { ...(item.penalidade || {}) },
     preco_base: item.preco_base ?? item.precoBase ?? 0,
     regrasMelhoria: regrasMelhoriaParaLista(item.melhorias_por_material || item.melhoriasPorMaterial),
+  };
+}
+
+// O banco guarda `efeitos` como objeto; o formulário usa campos separados.
+function consumivelParaForm(item = {}) {
+  const e = item.efeitos || {};
+  return {
+    ...EMPTY.consumable,
+    ...item,
+    efeitos: {
+      ...EMPTY.consumable.efeitos,
+      ...e,
+      status: e.status ? { ...e.status } : null,
+      removeStatus: Array.isArray(e.removeStatus)
+        ? e.removeStatus
+        : e.removeStatus ? [e.removeStatus] : [],
+    },
   };
 }
 
@@ -117,19 +142,22 @@ function resumoEfeitos(efeitos = {}) {
 export default function Registry({ player, gameData, onBack, initialTab = 'classes' }) {
   const [tab, setTab] = useState(initialTab);
   const [scope, setScope] = useState('mine'); // 'mine' | 'world'
-  const [data, setData] = useState({ classes: [], monsters: [], races: [], equipment: [], skills: [] });
+  const [data, setData] = useState({
+    classes: [], monsters: [], races: [], equipment: [], skills: [], consumable: [],
+  });
   const [ranking, setRanking] = useState([]);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
 
   const load = async () => {
     try {
-      const [c, m, r, e, s] = await Promise.all([
+      const [c, m, r, e, s, co] = await Promise.all([
         api.listCustomClasses(),
         api.listCustomMonsters(),
         api.listCustomRaces(),
         api.listCustomEquipment(),
         api.listCustomSkills(),
+        api.listCustomConsumables(),
       ]);
       setData({
         classes: c.classes || [],
@@ -137,6 +165,7 @@ export default function Registry({ player, gameData, onBack, initialTab = 'class
         races: r.races || [],
         equipment: e.equipment || [],
         skills: s.skills || [],
+        consumable: co.consumables || [],
       });
     } catch (err) {
       setError(err.message);
@@ -199,6 +228,7 @@ export default function Registry({ player, gameData, onBack, initialTab = 'class
       else if (tab === 'races') await api.createCustomRace(body);
       else if (tab === 'equipment') await api.createCustomEquipment(body);
       else if (tab === 'skills') await api.createCustomSkill(body);
+      else if (tab === 'consumable') await api.createCustomConsumable(body);
       setScope('mine');
       await load();
     } catch (err) {
@@ -212,6 +242,7 @@ export default function Registry({ player, gameData, onBack, initialTab = 'class
     equipment: EquipmentRegistry,
     skills: SkillRegistry,
     monsters: MonsterRegistry,
+    consumable: ConsumableRegistry,
   };
   const Active = registries[tab];
 
@@ -233,6 +264,7 @@ export default function Registry({ player, gameData, onBack, initialTab = 'class
             ['classes', 'Classes'],
             ['races', 'Raças'],
             ['equipment', 'Equipamentos'],
+            ['consumable', 'Comidas, bebidas e poções'],
             ['skills', 'Golpes'],
             ['monsters', 'Monstros'],
             ['ranking', '🏆 Ranking'],
@@ -1245,6 +1277,185 @@ function SkillRegistry({ player, items, scope, searchTerm, onChanged, setError, 
                 : scope === 'world'
                   ? <>O catálogo do mundo ainda não tem golpes. Publique uma criação sua marcando <strong>“Tornar público”</strong>.</>
                   : <>Você ainda não criou nenhum golpe. Use o formulário ao lado para começar.</>}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ConsumableRegistry({ player, items, scope, searchTerm, onChanged, setError, onCopy }) {
+  const [form, setForm] = useState(consumivelParaForm());
+  const [editingId, setEditingId] = useState(null);
+  const readOnly = scope === 'world';
+  const e = form.efeitos;
+  const setEfeito = (campo, valor) =>
+    setForm((f) => ({ ...f, efeitos: { ...f.efeitos, [campo]: valor } }));
+  const setStatus = (campo, valor) =>
+    setForm((f) => ({
+      ...f,
+      efeitos: {
+        ...f.efeitos,
+        status: campo === 'tipo' && !valor
+          ? null
+          : { tipo: '', turnos: 2, dano: 0, ...(f.efeitos.status || {}), [campo]: valor },
+      },
+    }));
+  const toggleRemoveStatus = (id) => setEfeito('removeStatus',
+    e.removeStatus.includes(id)
+      ? e.removeStatus.filter((s) => s !== id)
+      : [...e.removeStatus, id]);
+
+  const save = async (ev) => {
+    ev.preventDefault();
+    if (!form.nome.trim()) return setError('Informe o nome do consumível.');
+    setError('');
+    try {
+      const payload = {
+        creatorId: player.id,
+        nome: form.nome.trim(),
+        tipo: form.tipo,
+        emoji: form.emoji || CONSUMIVEL_TIPO_INFO[form.tipo]?.icon || '🧪',
+        descricao: form.descricao,
+        custo: Number(form.custo) || 0,
+        efeitos: e,
+        is_public: !!form.is_public,
+      };
+      if (editingId) await api.updateCustomConsumable(editingId, payload);
+      else await api.createCustomConsumable(payload);
+      setForm(consumivelParaForm());
+      setEditingId(null);
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const remove = async (id) => {
+    try { await api.deleteCustomConsumable(id); onChanged(); }
+    catch (err) { setError(err.message); }
+  };
+
+  return (
+    <div className="registry-grid">
+      {!readOnly && (
+        <section className="panel">
+          <h2>{editingId ? 'Editar receita' : 'Nova receita de comida, bebida ou poção'}</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Cadastre aqui e depois prepare na <strong>Taverna → Criar &amp; Preparar</strong>.
+            Efeitos e custo são <strong>provisórios e configuráveis</strong>; usamos exatamente
+            os efeitos já suportados pela Taverna e pelo combate (sem nova regra oficial).
+          </p>
+          <form onSubmit={save} className="stack">
+            <div className="form-row">
+              <label>Tipo
+                <select value={form.tipo} onChange={(ev) => setForm((f) => ({ ...f, tipo: ev.target.value }))}>
+                  {TIPOS_CONSUMIVEL.map((tipo) => (
+                    <option key={tipo} value={tipo}>
+                      {CONSUMIVEL_TIPO_INFO[tipo].icon} {CONSUMIVEL_TIPO_INFO[tipo].nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>Emoji<input value={form.emoji} onChange={(ev) => setForm((f) => ({ ...f, emoji: ev.target.value }))} maxLength={8} /></label>
+            </div>
+            <label>Nome<input value={form.nome} onChange={(ev) => setForm((f) => ({ ...f, nome: ev.target.value }))} maxLength={60} placeholder="Ex.: Poção de Âmbar" /></label>
+            <label>Descrição<textarea value={form.descricao} onChange={(ev) => setForm((f) => ({ ...f, descricao: ev.target.value }))} maxLength={500} rows={2} /></label>
+            <label>Custo em bronze (provisório, 0 = sem custo)
+              <input type="number" min={0} max={1000000} step={1} value={form.custo} onChange={(ev) => setForm((f) => ({ ...f, custo: Number(ev.target.value) || 0 }))} />
+            </label>
+            <div className="form-row">
+              <label>Cura (HP)<input type="number" min={0} max={100000} value={e.cura || 0} onChange={(ev) => setEfeito('cura', Number(ev.target.value) || 0)} /></label>
+              <label>Mana (MP)<input type="number" min={0} max={100000} value={e.mana || 0} onChange={(ev) => setEfeito('mana', Number(ev.target.value) || 0)} /></label>
+            </div>
+            <div className="form-row">
+              <label>Buff dano físico (%)<input type="number" min={0} max={200} step={1} value={Math.round((e.buffFisico || 0) * 100)} onChange={(ev) => setEfeito('buffFisico', (Number(ev.target.value) || 0) / 100)} /></label>
+              <label>Buff dano mágico (%)<input type="number" min={0} max={200} step={1} value={Math.round((e.buffMagico || 0) * 100)} onChange={(ev) => setEfeito('buffMagico', (Number(ev.target.value) || 0) / 100)} /></label>
+              <label>Duração dos buffs (turnos)<input type="number" min={1} max={30} value={e.buffTurns || 3} onChange={(ev) => setEfeito('buffTurns', Number(ev.target.value) || 3)} /></label>
+            </div>
+            <div className="form-row">
+              <label>Status em si
+                <select value={e.status?.tipo || ''} onChange={(ev) => setStatus('tipo', ev.target.value)}>
+                  <option value="">— Nenhum —</option>
+                  {STATUS_KEYS.map((k) => (
+                    <option key={k} value={k}>{STATUS_DEFS[k].icon} {STATUS_DEFS[k].nome}</option>
+                  ))}
+                </select>
+              </label>
+              {e.status?.tipo && (
+                <>
+                  <label>Turnos do status<input type="number" min={1} max={30} value={e.status.turnos ?? 2} onChange={(ev) => setStatus('turnos', Number(ev.target.value) || 1)} /></label>
+                  <label>Dano/cura por turno<input type="number" min={0} max={10000} value={e.status.dano ?? 0} onChange={(ev) => setStatus('dano', Number(ev.target.value) || 0)} /></label>
+                </>
+              )}
+            </div>
+            <label>Remove status (selecione os que deseja limpar ao consumir)
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                {STATUS_KEYS.map((k) => (
+                  <label key={k} style={{ fontWeight: 'normal', fontSize: '0.85em' }}>
+                    <input type="checkbox" checked={e.removeStatus.includes(k)} onChange={() => toggleRemoveStatus(k)} />{' '}
+                    {STATUS_DEFS[k].icon} {STATUS_DEFS[k].nome}
+                  </label>
+                ))}
+              </div>
+            </label>
+            <div className="form-row">
+              <label style={{ alignSelf: 'end' }}>
+                <input type="checkbox" checked={!!e.drunk} onChange={(ev) => setEfeito('drunk', ev.target.checked)} /> Embriaga (+1 FOR, −1 DEX/REF)
+              </label>
+              {e.drunk && (
+                <label>Turnos de embriaguez<input type="number" min={1} max={30} value={e.drunkTurns || 3} onChange={(ev) => setEfeito('drunkTurns', Number(ev.target.value) || 3)} /></label>
+              )}
+            </div>
+            <label><input type="checkbox" checked={!!form.is_public} onChange={(ev) => setForm((f) => ({ ...f, is_public: ev.target.checked }))} /> Tornar público (aparece no catálogo do mundo e na Taverna de todos)</label>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="submit" className="primary">{editingId ? 'Salvar alterações' : 'Criar receita'}</button>
+              {editingId && (
+                <button type="button" className="ghost" onClick={() => { setEditingId(null); setError(''); setForm(consumivelParaForm()); }}>Cancelar edição</button>
+              )}
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="panel">
+        <h2>{readOnly ? 'Receitas do mundo' : 'Minhas receitas'} ({items.length})</h2>
+        <div className="registry-list">
+          {items.map((it) => {
+            const resumo = efeitosConsumivelDescricao(it.efeitos);
+            return (
+              <div className="registry-card" key={it.id}>
+                <div>
+                  <strong>{it.emoji || CONSUMIVEL_TIPO_INFO[it.tipo]?.icon || '🧪'} {it.nome}</strong>{' '}
+                  <span className="tag">{CONSUMIVEL_TIPO_INFO[it.tipo]?.nome || it.tipo}</span>
+                  <span className="tag">{Number(it.custo || 0) === 0 ? 'sem custo' : `${it.custo} bronze`}</span>
+                  {it.is_public && <span className="tag">🌍 público</span>}
+                  <span className="tag">por {it.creator_name}</span>
+                  {resumo.length ? <p className="muted">{resumo.join(' · ')}</p> : <p className="muted">sem efeitos</p>}
+                  {it.descricao && <p className="muted">{it.descricao}</p>}
+                </div>
+                {it.creator_id === player.id && !readOnly && (
+                  <div className="registry-actions">
+                    <button className="ghost" onClick={() => { setEditingId(it.id); setForm(consumivelParaForm(it)); }}>Editar</button>
+                    <button className="ghost danger" onClick={() => remove(it.id)}>Excluir</button>
+                  </div>
+                )}
+                {readOnly && (
+                  <div className="registry-actions">
+                    <button className="ghost" onClick={() => onCopy(it)}>📋 Copiar para minhas criações</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {items.length === 0 && (
+            <div className="registry-empty">
+              {searchTerm
+                ? <>Nenhuma receita encontrada para “{searchTerm}”.</>
+                : scope === 'world'
+                  ? <>O catálogo do mundo ainda não tem receitas. Publique uma criação sua marcando <strong>“Tornar público”</strong>.</>
+                  : <>Você ainda não criou nenhuma receita. Use o formulário ao lado para começar.</>}
             </div>
           )}
         </div>

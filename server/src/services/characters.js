@@ -19,7 +19,7 @@ import {
   STATUS_KEYS,
 } from '../game/data.js';
 import { RACES } from '../game/races.js';
-import { ALVO_TIPOS } from '../game/sistema.js';
+import { ALVO_TIPOS, EQUIPAMENTOS_MAGICOS_SLOTS } from '../game/sistema.js';
 import { gemIsRaw, getGemById, GEMS, pickGemByWeight, mineGem, rollGemDrop, getInitialGem, MINERA_VEIOS } from '../game/gems.js';
 import { getCustomEquipment } from './customContent.js';
 import { clampInt, clampFloat } from '../utils.js';
@@ -316,6 +316,9 @@ export function buildCharacterData(playerId, { name, gender, attributes, races, 
     armadura: equipment?.armadura ? { ...equipment.armadura } : null,
     acessorio: equipment?.acessorio ? { ...equipment.acessorio } : null,
   };
+  for (const slot of EQUIPAMENTOS_MAGICOS_SLOTS) {
+    equipmentObj[slot] = equipment?.[slot] ? { ...equipment[slot] } : null;
+  }
 
   const stats = applyMaxMults(
     deriveStats(normClasses, 1, attrs, equipmentObj, normRaces),
@@ -558,6 +561,10 @@ const SLOT_ARMA = {
   arma_distancia: 'distancia',
   arma_utilitaria: 'utilitaria',
 };
+// Slots próprios dos equipamentos mágicos (aditivo ao arsenal e aos 2 slots de proteção).
+const SLOT_MAGICO = Object.fromEntries(
+  EQUIPAMENTOS_MAGICOS_SLOTS.map((tipo) => [tipo, tipo]),
+);
 
 export async function equipItem(characterId, slot, itemId) {
   const char = await getCharacter(characterId);
@@ -566,7 +573,8 @@ export async function equipItem(characterId, slot, itemId) {
   const categoria = SLOT_ARMA[slot] || (slot === 'arma' ? 'perto' : null);
   const isAcessorio = slot === 'acessorio';
   const isArmadura = slot === 'armadura';
-  if (!categoria && !isAcessorio && !isArmadura) {
+  const tipoMagico = SLOT_MAGICO[slot] || null;
+  if (!categoria && !isAcessorio && !isArmadura && !tipoMagico) {
     throw new Error('Slot de equipamento inválido.');
   }
   const inventory = Array.isArray(char.inventory) ? [...char.inventory] : [];
@@ -581,11 +589,13 @@ export async function equipItem(characterId, slot, itemId) {
       const invItem = inventory[idx];
       const categoriaItem = invItem.categoria
         || (invItem.alcance === 'corpo' ? 'perto' : 'distancia');
-      const tipoOk = categoria
-        ? (invItem.tipo === 'arma' || invItem.tipo === 'arma_fogo') && categoriaItem === categoria
-        : isAcessorio
-          ? invItem.tipo === 'acessorio'
-          : invItem.tipo === 'armadura';
+      const tipoOk = tipoMagico
+        ? invItem.tipo === tipoMagico
+        : categoria
+          ? (invItem.tipo === 'arma' || invItem.tipo === 'arma_fogo') && categoriaItem === categoria
+          : isAcessorio
+            ? invItem.tipo === 'acessorio'
+            : invItem.tipo === 'armadura';
       if (!tipoOk) throw new Error('Este item não pode ser equipado neste slot.');
       item = { ...invItem };
       itemFromInventoryIndex = idx;
@@ -619,6 +629,21 @@ export async function equipItem(characterId, slot, itemId) {
             maleficio: custom.maleficio || '',
           };
         }
+      }
+    } else if (tipoMagico) {
+      itemId = String(itemId);
+      const custom = await getCustomEquipment(itemId);
+      if (custom && custom.tipo === tipoMagico) {
+        item = {
+          id: custom.id,
+          nome: custom.nome,
+          tipo: tipoMagico,
+          defesa: custom.defesa || 0,
+          bonus: custom.bonus || {},
+          penalidade: custom.penalidade || {},
+          maleficio: custom.maleficio || '',
+          socketSlots: custom.socket_slots ?? custom.socketSlots ?? 0,
+        };
       }
     } else if (isAcessorio) {
       itemId = String(itemId);
@@ -665,11 +690,13 @@ export async function equipItem(characterId, slot, itemId) {
   // as gemas equipadas — perda silenciosa e irreversível.
   const oldCategoryItem = categoria ? char.equipment?.armas?.[categoria] : null;
   const oldPrimary = char.equipment?.arma;
-  let oldItem = categoria
-    ? oldCategoryItem || (categoria === 'perto' ? oldPrimary : null)
-    : isAcessorio
-      ? char.equipment?.acessorio
-      : char.equipment?.armadura;
+  let oldItem = tipoMagico
+    ? char.equipment?.[tipoMagico]
+    : categoria
+      ? oldCategoryItem || (categoria === 'perto' ? oldPrimary : null)
+      : isAcessorio
+        ? char.equipment?.acessorio
+        : char.equipment?.armadura;
   // Fichas antigas podem ter as gemas apenas no objeto `arma` (primário),
   // enquanto `armas.<categoria>` ficou sem elas. Nesse caso, o primário é a
   // fonte da verdade.
@@ -736,6 +763,8 @@ export async function equipItem(characterId, slot, itemId) {
     armas[categoria] = item;
     const armaPrimaria = armas.perto || armas.distancia || armas.utilitaria;
     equipment = { ...(char.equipment || {}), armas, arma: armaPrimaria ? { ...armaPrimaria } : null };
+  } else if (tipoMagico) {
+    equipment = { ...(char.equipment || {}), [tipoMagico]: item };
   } else if (isAcessorio) {
     equipment = { ...(char.equipment || {}), acessorio: item };
   } else {

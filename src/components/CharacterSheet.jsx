@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { ATTRIBUTES, ATTRIBUTE_NAMES, resumoPoder } from '../config.js';
 import { GEM_RARITY, getGemaById } from '../game/gems.js';
-import { cargaMaxima, VOO, armasDeEquipamento, categoriaDeArma, ARMAS_SLOTS, ARMA_CATEGORIA_INFO, ALVO_LABEL } from '../game/sistema.js';
+import {
+  cargaMaxima, VOO, armasDeEquipamento, categoriaDeArma, ARMAS_SLOTS, ARMA_CATEGORIA_INFO, ALVO_LABEL,
+  EQUIPAMENTOS_MAGICOS_SLOTS, EQUIPAMENTO_MAGICO_INFO,
+} from '../game/sistema.js';
 import { deriveStats, skillFromSpell } from '../game/data.js';
 import {
   calcularEstadoCorrupcao,
@@ -198,7 +201,9 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
   // fichas antigas. Armas de fogo usam tipo 'arma_fogo'.
   const idsEquipamentosPossuidos = new Set(
     (character.inventory || [])
-      .filter((it) => it && ['arma', 'arma_fogo', 'armadura', 'acessorio'].includes(it.tipo))
+      .filter((it) => it && [
+        'arma', 'arma_fogo', 'armadura', 'acessorio', ...EQUIPAMENTOS_MAGICOS_SLOTS,
+      ].includes(it.tipo))
       .map((it) => it.id),
   );
 
@@ -245,6 +250,13 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
       .filter((e) => e.tipo === 'acessorio')
       .map((e) => ({ id: e.id, label: `${e.nome} (${equipSummary(e)}) ✨` })),
   ];
+  const opcoesMagicas = (tipo) => customEquipment
+    .filter((e) => e.tipo === tipo)
+    .filter((e) => idsEquipamentosPossuidos.has(e.id) || character.equipment?.[tipo]?.id === e.id)
+    .map((e) => ({
+      id: e.id,
+      label: `${e.nome} (${equipSummary(e)}${e.socket_slots ? ` · ${e.socket_slots} slots` : ''}) ✨`,
+    }));
 
   // Estado real (no inventário do personagem) de uma gema: bruta/lapidada/polida.
   const estadoDaGema = (gemId) =>
@@ -255,13 +267,14 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
   // ser encaixada, ela já passou pela validação de polimento no servidor.
   const gemAttrDeltas = () => {
     const acc = {};
-    for (const equipSlot of ['arma', 'armadura', 'acessorio']) {
+    for (const equipSlot of ['arma', 'armadura', 'acessorio', ...EQUIPAMENTOS_MAGICOS_SLOTS]) {
       const item = character.equipment?.[equipSlot];
       if (!item) continue;
+      const categoriaGema = EQUIPAMENTOS_MAGICOS_SLOTS.includes(equipSlot) ? 'acessorio' : equipSlot;
       for (const gemId of item.socketedGems || []) {
         const gem = getGemaById(gemId);
         if (!gem) continue;
-        const fx = gem.efeitos?.[equipSlot];
+        const fx = gem.efeitos?.[categoriaGema];
         if (!fx?.bonus) continue;
         for (const [k, v] of Object.entries(fx.bonus)) acc[k] = (acc[k] || 0) + v;
       }
@@ -661,6 +674,23 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
               ))}
             </select>
           </label>
+          {EQUIPAMENTOS_MAGICOS_SLOTS.map((tipo) => (
+            <label key={tipo}>
+              {EQUIPAMENTO_MAGICO_INFO[tipo].icon} {EQUIPAMENTO_MAGICO_INFO[tipo].nome}
+              <select
+                value={(character.equipment?.[tipo]?.id) || ''}
+                disabled={busy === tipo}
+                onChange={(e) => equip(tipo, e.target.value)}
+              >
+                <option value="">— Nenhum —</option>
+                {opcoesMagicas(tipo).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
         </div>
         <div className="equip-shop-hint">
           <span className="muted small">
@@ -670,7 +700,9 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
             <button className="ghost small" onClick={onOpenShop}>🛒 Comprar equipamentos</button>
           )}
         </div>
-        {(armasDeEquipamento(character.equipment).length || character.equipment?.armadura || character.equipment?.acessorio) && (
+        {(armasDeEquipamento(character.equipment).length || character.equipment?.armadura
+          || character.equipment?.acessorio
+          || EQUIPAMENTOS_MAGICOS_SLOTS.some((tipo) => character.equipment?.[tipo])) && (
           <div className="spell-list">
             {armasDeEquipamento(character.equipment).map(({ slot, arma }) => (
               <div className="spell-chip" key={slot}>
@@ -696,12 +728,23 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
                 <small>{equipSummary(character.equipment.acessorio)}{character.equipment.acessorio.maleficio ? ` · ⚠️ ${character.equipment.acessorio.maleficio}` : ''}</small>
               </div>
             )}
+            {EQUIPAMENTOS_MAGICOS_SLOTS.map((tipo) => {
+              const item = character.equipment?.[tipo];
+              if (!item) return null;
+              return (
+                <div className="spell-chip" key={tipo}>
+                  <span>{EQUIPAMENTO_MAGICO_INFO[tipo].icon} {item.nome}</span>
+                  <small>{equipSummary(item)}{item.maleficio ? ` · ⚠️ ${item.maleficio}` : ''}</small>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        {(character.equipment?.arma || character.equipment?.armadura || character.equipment?.acessorio) && (
+        {(character.equipment?.arma || character.equipment?.armadura || character.equipment?.acessorio
+          || EQUIPAMENTOS_MAGICOS_SLOTS.some((tipo) => character.equipment?.[tipo])) && (
           <div style={{ marginTop: 8 }}>
-            {['arma', 'armadura', 'acessorio'].map((equipSlot) => {
+            {['arma', 'armadura', 'acessorio', ...EQUIPAMENTOS_MAGICOS_SLOTS].map((equipSlot) => {
               const item = character.equipment?.[equipSlot];
               if (!item) return null;
               const slots = item.socketSlots || 0;
@@ -710,7 +753,7 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
               return (
                 <div key={equipSlot} style={{ marginBottom: 8 }}>
                   <small style={{ color: 'var(--muted)', fontSize: 11 }}>
-                    Slots — {item.nome} ({equipSlot === 'arma' ? 'Arma' : equipSlot === 'acessorio' ? 'Acessório' : 'Armadura'})
+                    Slots — {item.nome} ({EQUIPAMENTO_MAGICO_INFO[equipSlot]?.nome || (equipSlot === 'arma' ? 'Arma' : equipSlot === 'acessorio' ? 'Acessório' : 'Armadura')})
                   </small>
                   <div className="socket-slots" style={{ marginTop: 4 }}>
                     {Array.from({ length: slots }, (_, i) => {

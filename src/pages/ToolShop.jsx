@@ -10,6 +10,7 @@ import {
 } from '../game/tools.js';
 import { getGemaById, NIVEIS_POLIMENTO } from '../game/gems.js';
 import { EQUIPMENT } from '../game/data.js';
+import { EQUIPAMENTOS_MAGICOS_SLOTS } from '../game/sistema.js';
 import { ATTRIBUTES, ATTRIBUTE_NAMES } from '../config.js';
 import { api } from '../api.js';
 
@@ -281,12 +282,16 @@ export default function ToolShop({
     if (!personagemAtual) return [];
     const mapa = new Map();
     for (const it of personagemAtual.inventory || []) {
-      if (it && ['arma', 'arma_fogo', 'armadura', 'acessorio'].includes(it.tipo)) {
+      if (it && ['arma', 'arma_fogo', 'armadura', 'acessorio', ...EQUIPAMENTOS_MAGICOS_SLOTS].includes(it.tipo)) {
         mapa.set(it.id, it);
       }
     }
     const eq = personagemAtual.equipment || {};
-    for (const it of [eq.arma, eq.armadura, eq.acessorio, ...Object.values(eq.armas || {})]) {
+    for (const it of [
+      eq.arma, eq.armadura, eq.acessorio,
+      ...Object.values(eq.armas || {}),
+      ...EQUIPAMENTOS_MAGICOS_SLOTS.map((tipo) => eq[tipo]),
+    ]) {
       if (it?.id && !mapa.has(it.id)) mapa.set(it.id, it);
     }
     return [...mapa.values()];
@@ -297,6 +302,7 @@ export default function ToolShop({
 
   const equipamentoEquipado = (item) => {
     const eq = personagemAtual?.equipment || {};
+    if (EQUIPAMENTOS_MAGICOS_SLOTS.includes(item.tipo)) return eq[item.tipo]?.id === item.id;
     if (item.tipo === 'armadura') return eq.armadura?.id === item.id;
     if (item.tipo === 'acessorio') return eq.acessorio?.id === item.id;
     return eq.armas?.[item.categoria]?.id === item.id || eq.arma?.id === item.id;

@@ -46,6 +46,11 @@ const SLOT_MAP = {
   arma: 'perto',
   armadura: 'armadura',
   acessorio: 'acessorio',
+  cajado: 'cajado',
+  varinha: 'varinha',
+  grimorio: 'grimorio',
+  orbe: 'orbe',
+  catalisador: 'catalisador',
 };
 
 // Tipos de equipamento craftáveis que podem aparecer no inventário para

@@ -7,6 +7,9 @@ import {
   normalizarRegrasMelhoria,
 } from '../game/customEquipment.js';
 import { MATERIAL_IDS } from '../../../src/game/materials.js';
+import {
+  TIPOS_CONSUMIVEL, validarEfeitosConsumivel, validarCustoConsumivel,
+} from '../game/customConsumables.js';
 import { clamp } from '../utils.js';
 import { validateCustomSkill, decorateCustomSkill } from './skillValidation.js';
 
@@ -633,4 +636,87 @@ export async function deleteCustomSkill(id, creatorId) {
   if (!existing) throw new Error('Golpe não encontrado.');
   if (existing.creator_id !== creatorId) throw new Error('Apenas o criador pode excluir este golpe.');
   await query('DELETE FROM custom_skills WHERE id = $1', [id]);
+}
+
+// ---------- Consumíveis customizados (Registro do Mundo → Taverna) ----------
+// Reaproveita o esquema de efeitos do combate existente. Nenhum preço ou
+// efeito é regra oficial: tudo é configurável pelo criador no formulário.
+
+export function validateCustomConsumable(input) {
+  const nome = String(input.nome || '').trim();
+  if (!nome) throw new Error('Informe o nome do consumível.');
+  if (input.tipo != null && !TIPOS_CONSUMIVEL.includes(input.tipo)) {
+    throw new Error('Tipo de consumível inválido.');
+  }
+  return {
+    nome: nome.slice(0, 60),
+    tipo: input.tipo || 'pocao',
+    emoji: String(input.emoji || '🧪').trim().slice(0, 8) || '🧪',
+    descricao: String(input.descricao || '').trim().slice(0, 500),
+    custo: validarCustoConsumivel(input.custo),
+    efeitos: validarEfeitosConsumivel(input.efeitos),
+    is_public: !!input.is_public,
+  };
+}
+
+export function decorateConsumable(row) {
+  if (!row) return null;
+  return { ...row, efeitos: parseJson(row.efeitos, {}) };
+}
+
+export async function createCustomConsumable(creatorId, input) {
+  const data = validateCustomConsumable(input);
+  const { rows } = await query(
+    `INSERT INTO custom_consumables
+      (creator_id, nome, tipo, emoji, descricao, custo, efeitos, is_public)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [
+      creatorId, data.nome, data.tipo, data.emoji, data.descricao,
+      data.custo, JSON.stringify(data.efeitos), data.is_public,
+    ],
+  );
+  return decorateConsumable(rows[0]);
+}
+
+export async function listCustomConsumables(viewerId) {
+  const { where, params } = visibilityClause(viewerId, 'cc');
+  const { rows } = await query(
+    `SELECT cc.*, p.name AS creator_name
+     FROM custom_consumables cc
+     JOIN players p ON p.id = cc.creator_id
+     WHERE ${where}
+     ORDER BY cc.created_at DESC`,
+    params,
+  );
+  return rows.map(decorateConsumable);
+}
+
+export async function getCustomConsumable(id) {
+  const { rows } = await query('SELECT * FROM custom_consumables WHERE id = $1', [id]);
+  return decorateConsumable(rows[0] || null);
+}
+
+export async function updateCustomConsumable(id, creatorId, input) {
+  const existing = await getCustomConsumable(id);
+  if (!existing) throw new Error('Consumível não encontrado.');
+  if (existing.creator_id !== creatorId) throw new Error('Apenas o criador pode editar este consumível.');
+  const data = validateCustomConsumable(input);
+  const { rows } = await query(
+    `UPDATE custom_consumables
+     SET nome = $1, tipo = $2, emoji = $3, descricao = $4, custo = $5,
+         efeitos = $6, is_public = $7, updated_at = now()
+     WHERE id = $8 RETURNING *`,
+    [
+      data.nome, data.tipo, data.emoji, data.descricao, data.custo,
+      JSON.stringify(data.efeitos), data.is_public, id,
+    ],
+  );
+  return decorateConsumable(rows[0]);
+}
+
+export async function deleteCustomConsumable(id, creatorId) {
+  const existing = await getCustomConsumable(id);
+  if (!existing) throw new Error('Consumível não encontrado.');
+  if (existing.creator_id !== creatorId) throw new Error('Apenas o criador pode excluir este consumível.');
+  await query('DELETE FROM custom_consumables WHERE id = $1', [id]);
 }

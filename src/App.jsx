@@ -250,6 +250,7 @@ export default function App({ initialView } = {}) {
         onOpenRegistry={() => { setRegistryTab('classes'); setView('registry'); }}
         onOpenMonsterRegistry={() => { setRegistryTab('monsters'); setView('registry'); }}
         onOpenEquipmentRegistry={() => { setRegistryTab('equipment'); setView('registry'); }}
+        onOpenConsumableRegistry={() => { setRegistryTab('consumable'); setView('registry'); }}
         onOpenCharacterManager={() => setView('characterManager')}
         onOpenCompendium={() => setView('compendium')}
         onOpenRules={() => setView('rules')}
