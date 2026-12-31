@@ -1300,6 +1300,13 @@ button.danger {
   padding: 8px 12px;
   font-size: 13px;
 }
+.warning-box {
+  background: rgba(245, 184, 76, 0.12);
+  border: 1px solid rgba(245, 184, 76, 0.55);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
 .inline-create {
   background: var(--panel-2);
   border: 1px solid var(--border);
@@ -5794,4 +5801,17 @@ textarea:focus-visible,
   .theme-menu { right: 0; }
   .attr-controls button { width: 40px; height: 44px; }
   .attr-value { min-width: 32px; }
+}
+
+/* Impressão / salvar como PDF (inspiração: exportação de ficha) */
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .topbar, .auth-box .primary-link, .primary-link, .ghost, button, .connection-badge,
+  .modal-backdrop, .tavern-header, .tavern-greeting, .tavern-selector { display: none !important; }
+  .sheet, .sheet-section, .card, .panel { box-shadow: none !important; background: #fff !important; color: #111 !important; border-color: #999 !important; }
+  .sheet { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+  .muted, .small { color: #333 !important; }
+  .tag { border: 1px solid #999 !important; background: #f5f5f5 !important; color: #111 !important; }
+  .stat-bar { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  a { color: #111 !important; }
 }

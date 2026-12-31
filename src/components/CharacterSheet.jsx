@@ -334,6 +334,11 @@ export default function CharacterSheet({ character, gameData, onChanged, statuse
             {busy === 'levelup' ? 'Subindo...' : '⬆️ Subir com XP'}
           </button>
         </div>
+        <div style={{ marginLeft: 'auto' }}>
+          <button type="button" className="ghost small" onClick={() => window.print()} title="Imprimir ou salvar como PDF pelo navegador">
+            🖨️ Imprimir / PDF
+          </button>
+        </div>
       </div>
 
       <div className="sheet-section">

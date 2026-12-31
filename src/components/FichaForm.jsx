@@ -83,6 +83,9 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
   const [customSkills, setCustomSkills] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  const draftKey = `cbr_ficha_draft_${player?.id || 'anon'}`;
 
   useEffect(() => {
     api.listCustomRaces().then((d) => setCustomRaces(d.races || [])).catch(() => {});
@@ -90,9 +93,97 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
     api.listCustomSkills().then((d) => setCustomSkills(d.skills || [])).catch(() => {});
   }, []);
 
+  // Rascunho local da criação (inspirado no "salva sozinho / continue depois").
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (!d || typeof d !== 'object') return;
+      if (typeof d.name === 'string') setName(d.name);
+      if (typeof d.desc === 'string') setDesc(d.desc);
+      if (typeof d.gender === 'string') setGender(d.gender);
+      if (Array.isArray(d.races)) setRaces(d.races);
+      if (Array.isArray(d.classes)) setClasses(d.classes);
+      if (typeof d.passiva === 'string') setPassiva(d.passiva);
+      if (Array.isArray(d.skills)) setSkills(d.skills);
+      if (d.ultimate && typeof d.ultimate === 'object') setUltimate(d.ultimate);
+      if (d.especial && typeof d.especial === 'object') setEspecial(d.especial);
+      if (d.equipment && typeof d.equipment === 'object') setEquipment(d.equipment);
+      if (d.attrs && typeof d.attrs === 'object') setAttrs({ ...emptyAttrs(), ...d.attrs });
+      if (Array.isArray(d.habilidades)) setHabilidades(d.habilidades);
+      if (Number.isInteger(d.step)) setStep(Math.max(0, Math.min(11, d.step)));
+      setDraftRestored(true);
+    } catch {
+      // rascunho inválido: ignora sem quebrar a criação
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
+
+  useEffect(() => {
+    try {
+      const draft = { step, name, desc, gender, races, classes, passiva, skills, ultimate, especial, equipment, attrs, habilidades, savedAt: Date.now() };
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch {
+      // storage cheio/indisponível: não bloqueia a criação
+    }
+  }, [draftKey, step, name, desc, gender, races, classes, passiva, skills, ultimate, especial, equipment, attrs, habilidades]);
+
+  function clearDraft() {
+    try { localStorage.removeItem(draftKey); } catch {}
+    setDraftRestored(false);
+  }
+
   const used = Object.values(attrs).reduce((a, b) => a + b, 0);
   const abilityCost = habilidades.reduce((s, h) => s + (h.custo || 0), 0);
   const remaining = POINTS - used - abilityCost;
+
+  function aplicarSugestaoAtributos(valores) {
+    setAttrs((prev) => {
+      const next = { ...prev };
+      for (const k of ATTRIBUTES) next[k] = Math.min(MAX, Math.max(MIN, Number(valores[k] ?? prev[k])));
+      return next;
+    });
+  }
+
+  function sugestaoDaClasse() {
+    // Sugestão opcional: favorece os atributos com bônus da classe primária.
+    // Não é regra oficial — o jogador pode ajustar livremente.
+    const primaria = classes.find((c) => c.primary) || classes[0];
+    const bonus = primaria?.bonus || {};
+    const pesos = { forca: 1, inteligencia: 1, resistencia: 1, destreza: 1, reflexos: 1 };
+    for (const k of ATTRIBUTES) if ((Number(bonus[k]) || 0) > 0) pesos[k] += 2;
+    // Garante um perfil jogável mínimo para o estilo da classe.
+    if ((pesos.forca + pesos.resistencia) > (pesos.inteligencia + pesos.destreza)) { pesos.resistencia += 1; }
+    if ((pesos.inteligencia) >= 3) { pesos.resistencia += 1; }
+    const totalPeso = ATTRIBUTES.reduce((s, k) => s + pesos[k], 0);
+    // Distribui 30 pontos proporcionalmente, com limites 1..10.
+    const base = {};
+    let resto = POINTS;
+    for (const k of ATTRIBUTES) { base[k] = MIN; resto -= MIN; }
+    const fracs = ATTRIBUTES.map((k) => {
+      const ideal = (pesos[k] / totalPeso) * (POINTS - ATTRIBUTES.length * MIN);
+      const add = Math.floor(ideal);
+      return { k, add, frac: ideal - add };
+    });
+    for (const f of fracs) { const give = Math.min(MAX - base[f.k], f.add); base[f.k] += give; resto -= give; }
+    fracs.sort((a, b) => b.frac - a.frac);
+    for (const f of fracs) {
+      while (resto > 0 && base[f.k] < MAX) { base[f.k] += 1; resto -= 1; }
+      if (resto <= 0) break;
+    }
+    // Se sobrar por clamp, distribui em quem tem espaço.
+    for (const k of ATTRIBUTES) { while (resto > 0 && base[k] < MAX) { base[k] += 1; resto -= 1; } }
+    return base;
+  }
+
+  const PRESETS_ATRIBUTOS = [
+    { id: 'equilibrado', label: 'Equilibrado', valores: { forca: 6, inteligencia: 6, resistencia: 6, destreza: 6, reflexos: 6 } },
+    { id: 'guerreiro', label: 'Físico', valores: { forca: 8, inteligencia: 4, resistencia: 7, destreza: 6, reflexos: 5 } },
+    { id: 'mago', label: 'Mágico', valores: { forca: 4, inteligencia: 9, resistencia: 6, destreza: 5, reflexos: 6 } },
+    { id: 'agil', label: 'Ágil', valores: { forca: 5, inteligencia: 5, resistencia: 5, destreza: 8, reflexos: 7 } },
+    { id: 'tanque', label: 'Tanque', valores: { forca: 7, inteligencia: 4, resistencia: 9, destreza: 5, reflexos: 5 } },
+  ];
 
   const stats = useMemo(() => {
     const br = attributeBreakdown(attrs, equipment, races, classes);
@@ -168,6 +259,7 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
         },
         habilidades,
       });
+      clearDraft();
       onCreated();
     } catch (err) {
       setError(err.message);
@@ -179,6 +271,15 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
     <div className="modal-backdrop">
       <div className="modal ficha-form wizard">
         <h2>Criar Ficha de Personagem</h2>
+        <p className="muted small" style={{ marginTop: -6, marginBottom: 10 }}>Rascunho salvo automaticamente neste navegador. Você pode fechar e continuar depois.</p>
+        {draftRestored && (
+          <div className="warning-box" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>Rascunho restaurado automaticamente. Você pode continuar de onde parou.</span>
+            <button type="button" className="ghost" onClick={() => { clearDraft(); setStep(0); setName(''); setDesc(''); setGender('masculino'); setRaces([]); setClasses([]); setPassiva(''); setSkills([]); setUltimate(null); setEspecial(null); setEquipment({ armas: { perto: null, distancia: null, utilitaria: null }, armadura: null, acessorio: null }); setAttrs(emptyAttrs()); setHabilidades([]); setError(''); }}>
+              Descartar rascunho
+            </button>
+          </div>
+        )}
 
         <div className="wizard-steps">
           {STEP_NAMES.map((s, i) => (
@@ -309,6 +410,24 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
                 Distribua até {POINTS} pontos entre atributos (1 a {MAX} por atributo). Base é o
                 que você escolhe aqui; BR/BC e o total aparecem ao lado, estilo Pokémon/Evocreo.
               </p>
+              <div className="warning-box" style={{ marginBottom: 10 }}>
+                <strong>Sugestões rápidas (opcional)</strong>
+                <p className="muted small" style={{ margin: '4px 0 8px' }}>
+                  Aplique uma distribuição como ponto de partida — você pode ajustar tudo depois. A escolha final é sua.
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {classes.length > 0 && (
+                    <button type="button" className="ghost" onClick={() => aplicarSugestaoAtributos(sugestaoDaClasse())}>
+                      Baseado na classe
+                    </button>
+                  )}
+                  {PRESETS_ATRIBUTOS.map((p) => (
+                    <button key={p.id} type="button" className="ghost" onClick={() => aplicarSugestaoAtributos(p.valores)}>
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="attr-head">
                 <span>Atributo</span><span>Base</span><span>BR</span><span>BC</span><span>Final</span>
               </div>
@@ -367,10 +486,25 @@ export default function FichaForm({ player, gameData, customClasses = [], onCrea
               equipment={equipment}
               habilidades={habilidades}
               stats={stats}
+              remaining={remaining}
             />
           )}
         </div>
 
+        {step > 0 && step < 11 && (
+          <div className="info-box" style={{ margin: '10px 0 0' }}>
+            <strong>Prévia em tempo real</strong>
+            <div className="muted small" style={{ marginTop: 6, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <span><strong>{name || 'Sem nome'}</strong></span>
+              <span>Raças: {races.map((r) => r.nome).join(' + ') || '—'}</span>
+              <span>Classes: {classes.map((c) => c.nome).join(' + ') || '—'}</span>
+              <span>Vida: <strong>{stats.hpMax}</strong></span>
+              <span>Mana: <strong>{stats.mpMax}</strong></span>
+              <span>Dano: <strong>{stats.dano}</strong></span>
+              <span>Pontos: <strong>{remaining}</strong></span>
+            </div>
+          </div>
+        )}
         <div className="modal-actions">
           <button type="button" className="ghost" onClick={step === 0 ? onCancel : () => { setError(''); setStep(step - 1); }}>
             {step === 0 ? 'Cancelar' : '← Voltar'}
@@ -1819,10 +1953,25 @@ function AbilitiesStep({ pontosDisponiveis, habilidades, setHabilidades }) {
   );
 }
 
-function Summary({ name, gender, races, classes, passiva, skills, ultimate, especial, equipment, habilidades, stats }) {
+function Summary({ name, gender, races, classes, passiva, skills, ultimate, especial, equipment, habilidades, stats, remaining = 0 }) {
   const raceBonus = raceBonusTotal(races);
   const classBonus = classBonusTotal(classes);
   const g = GENDER_OPTIONS.find((x) => x.id === gender);
+  const armas = armasDeEquipamento(equipment);
+
+  // Avisos amigáveis (copiloto): não bloqueiam a criação.
+  const avisos = [];
+  if (!name?.trim()) avisos.push('Dê um nome ao personagem.');
+  if (races.length === 0) avisos.push('Nenhuma raça selecionada.');
+  if (classes.length === 0) avisos.push('Nenhuma classe selecionada.');
+  if (remaining > 0) avisos.push(`${remaining} ponto${remaining > 1 ? 's' : ''} de atributo/habilidade ainda não gasto${remaining > 1 ? 's' : ''} (você pode criar assim mesmo).`);
+  if (remaining < 0) avisos.push('Os pontos distribuídos passaram do limite — ajuste antes de criar.');
+  if (skills.length === 0) avisos.push('Nenhum golpe próprio criado (opcional, mas ajuda no combate).');
+  if (!ultimate) avisos.push('Ultimate não definida (opcional).');
+  if (!especial) avisos.push('Golpe especial não definido (opcional).');
+  if (armas.length === 0) avisos.push('Nenhuma arma equipada (você pode equipar depois).');
+  if (!equipment?.armadura) avisos.push('Sem armadura equipada (opcional).');
+
   return (
     <div className="stack summary">
       <h3>{name || 'Sem nome'} {g ? <span className="gender-icon">{g.icon}</span> : ''}</h3>
@@ -1835,7 +1984,7 @@ function Summary({ name, gender, races, classes, passiva, skills, ultimate, espe
       </p>
       <p>
         <strong>Classes:</strong>{' '}
-        {classes.map((c) => `${c.nome}${c.primary ? ' ★' : ''}`).join(' + ') || '—'}
+        {classes.map((c) => `${c.nome}${c.primary ? ' · primária' : ''}`).join(' + ') || '—'}
       </p>
       <p className="muted small">
         Bônus raciais efetivos (BR):{' '}
@@ -1856,7 +2005,7 @@ function Summary({ name, gender, races, classes, passiva, skills, ultimate, espe
       )}
       {ultimate && <p><strong>Ultimate:</strong> {ultimate.nome} ({resumoPoder(ultimate)}) {ultimate.modo ? `· ${ultimate.modo.turnos}t +${ultimate.modo.danoMultPct}%` : ''}</p>}
       {especial && <p><strong>Especial:</strong> {especial.nome} ({resumoPoder(especial)})</p>}
-      {armasDeEquipamento(equipment).map(({ slot, arma }) => (
+      {armas.map(({ slot, arma }) => (
         <p className="muted small" key={slot}>
           {ARMA_CATEGORIA_INFO[slot].icon} {arma.nome}
           {arma.usosMax ? ` (${arma.usosMax} usos)` : ''}
@@ -1869,6 +2018,20 @@ function Summary({ name, gender, races, classes, passiva, skills, ultimate, espe
         <span>Vida: <strong>{stats.hpMax}</strong></span>
         <span>Mana: <strong>{stats.mpMax}</strong></span>
         <span>Dano: <strong>{stats.dano}</strong></span>
+      </div>
+
+      <div className="warning-box" style={{ marginTop: 10 }}>
+        <strong>Revisão rápida</strong>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>
+          Avisos amigáveis para conferir antes de criar. Eles não bloqueiam — a palavra final é sua.
+        </p>
+        {avisos.length === 0 ? (
+          <p className="small" style={{ margin: 0 }}>Tudo pronto para criar.</p>
+        ) : (
+          <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+            {avisos.map((a, i) => <li key={i}>{a}</li>)}
+          </ul>
+        )}
       </div>
     </div>
   );
